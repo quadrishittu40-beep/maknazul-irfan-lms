@@ -189,7 +189,7 @@
         text-align: center;
       }
     }
-  </style></head><body><header>  <div class="logo">
+  </style><script src="/receipt-prompt.js"></script></head><body><header>  <div class="logo">
     MAKNAZUL IRFAN
     <span>Online Islamic & Arabic Institute</span>
   </div>  <a href="index.html">
@@ -506,6 +506,7 @@ fetch("/api/registration/info")
     fp.textContent = "\u2714 Admission fee paid for " + email + ". Enter your password and create your account.";
     history.replaceState(null, "", "register.html");
     updateButton();
+    if (window.promptReceipt) promptReceipt(ref, "Admission fee paid");
   } catch (err) {
     showMessage(err.message, "error");
   }
