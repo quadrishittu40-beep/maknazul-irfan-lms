@@ -853,6 +853,22 @@ export async function receiptByReferencePdf(req: AuthenticatedRequest, res: Resp
     const reference = String(req.params.reference);
     const userSel = { select: { id: true, firstName: true, lastName: true, email: true } };
 
+    /* Admission fee paid before the account exists (public sign-up). The reference is the key. */
+    const regPay = await prisma.registrationPayment.findUnique({ where: { reference } });
+    if (regPay) {
+      if (regPay.status !== "PAID") return failure(res, "A receipt is only available for paid fees.", 400);
+      return renderReceipt(res, {
+        reference: regPay.reference,
+        name: regPay.email,
+        email: regPay.email,
+        purpose: "Admission Fee",
+        method: "PAYSTACK",
+        amount: Number(regPay.amount),
+        currency: "NGN",
+        paidAt: regPay.updatedAt || regPay.createdAt
+      });
+    }
+
     const term = await prisma.termFee.findUnique({ where: { reference }, select: { id: true } });
     if (term) { req.params.id = term.id; return termFeeReceiptPdf(req, res); }
 
@@ -870,7 +886,7 @@ export async function receiptByReferencePdf(req: AuthenticatedRequest, res: Resp
       }
     });
     if (exam) {
-      if (me.role !== "ADMIN" && exam.student.user.id !== me.id) return failure(res, "Access denied.", 403);
+      if (!me || (me.role !== "ADMIN" && exam.student.user.id !== me.id)) return failure(res, "Access denied.", 403);
       if (exam.status !== "PAID") return failure(res, "A receipt is only available for paid fees.", 400);
       const u = exam.student.user;
       return renderReceipt(res, {
@@ -1822,7 +1838,7 @@ export async function examDocketPdf(req: AuthenticatedRequest, res: Response) {
     );
     doc.y += 12;
     row(doc, "Name", fullName);
-    row(doc, "Matric number", sp.matricNumber || "-");
+    row(doc, "Student ID number", sp.matricNumber || "-");
     row(doc, "Exam number", reg.examNumber || "-");
     row(doc, "Level / Class", [sp.level?.name, sp.class?.name].filter(Boolean).join(" / ") || "-");
     row(doc, "Fee status", "Paid");
@@ -1961,8 +1977,8 @@ async function loadIdCard(req: AuthenticatedRequest) {
       name: `${user.firstName} ${user.lastName}`,
       role: user.role,
       title,
-      idLabel: user.role === "STUDENT" ? (matric ? "MATRIC NO" : "STUDENT ID") : "STAFF ID",
-      idNumber: matric || `MIA-${prefix}-${year}-${serial}`,
+      idLabel: user.role === "STUDENT" ? "STUDENT ID NO" : "STAFF ID",
+      idNumber: user.role === "STUDENT" ? (matric || "PENDING APPROVAL") : `MIA-${prefix}-${year}-${serial}`,
       details,
       issued: fmtDate(user.createdAt)
     }
