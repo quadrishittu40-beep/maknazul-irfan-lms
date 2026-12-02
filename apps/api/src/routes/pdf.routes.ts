@@ -15,6 +15,8 @@ import {
   admissionReceiptPdf,
   termFeeReceiptPdf,
   receiptByReferencePdf,
+  registrationReceiptPdf,
+  financeReportPdf,
   idCardPdf,
   idCardJson
 } from "../controllers/pdf.controller";
@@ -23,7 +25,11 @@ import { requireAuth } from "../middleware/auth";
 
 const router = Router();
 
+/* Public: receipt for the admission fee paid at sign-up (before an account exists) */
+router.get("/receipt/reg/:reference", registrationReceiptPdf);
+
 router.use(requireAuth);
+router.get("/finance-report", financeReportPdf);
 
 router.get("/certificate/:id", certificatePdf);
 router.get("/profile", profilePdf);
