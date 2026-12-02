@@ -11,18 +11,26 @@ import { env } from "../config/env";
 
 const router = Router();
 
-const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-
-/** Random access code like K7M2P-9XQ4R (10 characters, no look-alike letters). */
-function makeCode(): string {
-  let out = "";
-  const bytes = crypto.randomBytes(10);
-  for (let i = 0; i < 10; i++) out += ALPHABET[bytes[i] % ALPHABET.length];
-  return `${out.slice(0, 5)}-${out.slice(5)}`;
+/** Short, readable code: role letters + 5 digits, e.g. ADM-48217 (admin) or TCH-30915 (teacher). */
+function makeCode(role: string): string {
+  const prefix = role === "ADMIN" ? "ADM" : "TCH";
+  return `${prefix}-${String(crypto.randomInt(0, 100000)).padStart(5, "0")}`;
 }
 
 function normalise(code: string): string {
   return String(code || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+}
+
+/* Lock one account for 15 minutes after 5 wrong codes (stops guessing a short code). */
+const fails = new Map<string, { n: number; until: number }>();
+function locked(email: string): boolean {
+  const f = fails.get(email);
+  return !!f && f.until > Date.now() && f.n >= 5;
+}
+function recordFail(email: string) {
+  const f = fails.get(email);
+  if (!f || f.until < Date.now()) fails.set(email, { n: 1, until: Date.now() + 15 * 60 * 1000 });
+  else f.n += 1;
 }
 
 const loginLimiter = rateLimit({
@@ -37,10 +45,12 @@ const loginLimiter = rateLimit({
 router.post("/login", loginLimiter, async (req, res, next) => {
   try {
     const email = String(req.body?.email || "").trim().toLowerCase();
-    const code = normalise(req.body?.code);
+    let code = normalise(req.body?.code);
     if (!email || !code) return failure(res, "Enter your email and access code.", 422);
+    if (locked(email)) return failure(res, "Too many wrong codes. Please wait 15 minutes and try again.", 429);
 
     const user = await prisma.user.findUnique({ where: { email } });
+    if (user && /^\d{5}$/.test(code)) code = (user.role === "ADMIN" ? "ADM" : "TCH") + code;
     const ok =
       user &&
       user.isActive &&
@@ -48,7 +58,11 @@ router.post("/login", loginLimiter, async (req, res, next) => {
       (user as any).accessCodeHash &&
       (await verifyPassword((user as any).accessCodeHash, code).catch(() => false));
 
-    if (!user || !ok) return failure(res, "Invalid email or access code.", 401);
+    if (!user || !ok) {
+      recordFail(email);
+      return failure(res, "Invalid email or access code.", 401);
+    }
+    fails.delete(email);
 
     createSession(res, user.id);
     return success(res, {
@@ -75,7 +89,7 @@ router.post("/generate", requireAuth, requireRole("ADMIN"), async (req, res, nex
       return failure(res, "Access codes are only for teachers and admins.", 400);
     }
 
-    const code = makeCode();
+    const code = makeCode(user.role);
     const hash = await hashPassword(normalise(code));
     await prisma.user.update({ where: { id: user.id }, data: { accessCodeHash: hash } as any });
 
