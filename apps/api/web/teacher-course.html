@@ -476,7 +476,7 @@
           body: JSON.stringify({ text: gt.value.slice(0, 30000), useLectures: gc1.checked, useMaterials: gc2.checked, count: Number(gn.value), kind: gk.value })
         });
         var r = d.data || d;
-        note(r.added + " questions added" + (r.engine === "AI" ? " (written by AI)" : "") + ". Please review them before publishing." + (r.skipped && r.skipped.length ? " Could not read: " + r.skipped.join(", ") + "." : ""), true);
+        note(r.added + " questions added" + (r.engine === "AI" ? " (written by AI)" : " (basic generator: simple questions. Ask the admin to turn on the AI writer for better ones)") + ". Please review them before publishing." + (r.skipped && r.skipped.length ? " Could not read: " + r.skipped.join(", ") + "." : ""), true);
         reopenId = t.id;
         await load();
       } catch (e) { note(e.message, false); gb.disabled = false; gb.textContent = "Generate questions"; }
