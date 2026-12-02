@@ -28,6 +28,17 @@
     }
   } catch (e) {}
 
+  // Home page: proprietor profile section.
+  try {
+    var pg = (location.pathname.split("/").pop() || "").toLowerCase();
+    if ((pg === "" || pg === "index.html") && !document.querySelector('script[src="/proprietor.js"]')) {
+      var pp = document.createElement("script");
+      pp.src = "/proprietor.js";
+      pp.defer = true;
+      document.head.appendChild(pp);
+    }
+  } catch (e) {}
+
   if ("serviceWorker" in navigator) {
     window.addEventListener("load", function () {
       navigator.serviceWorker.register("/sw.js").catch(function () {});
