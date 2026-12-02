@@ -4,7 +4,7 @@ import { prisma } from "../config/prisma";
 import { success, failure } from "../utils/http";
 import { requireAuth } from "../middleware/auth";
 import { requireRole } from "../middleware/role";
-import { fileToText, generateBuiltIn, generateWithAI } from "../services/examgen.service";
+import { fileToText, generateBuiltIn, generateWithAI, aiConfigured } from "../services/examgen.service";
 
 const router = Router();
 router.use(requireAuth, requireRole("TEACHER", "ADMIN"));
@@ -280,7 +280,7 @@ router.post("/:testId/generate", async (req: any, res) => {
         data: { testId: test.id, questionId: question.id, order }
       });
     }
-    return success(res, { added: questions.length, engine, skipped, total: order }, 201);
+    return success(res, { added: questions.length, engine, aiConfigured: aiConfigured(), skipped, total: order }, 201);
   } catch (error: any) {
     if (error?.issues) return failure(res, "Invalid request.", 400);
     console.error("teacher-tests generate error:", error);
