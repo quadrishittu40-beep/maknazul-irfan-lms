@@ -158,45 +158,102 @@ export function generateBuiltIn(text: string, count: number, kind: "MCQ" | "TRUE
 /* ------------------------------------------------------------------
    Optional AI generator (used when ANTHROPIC_API_KEY is set in Render)
 ------------------------------------------------------------------ */
-export async function generateWithAI(text: string, count: number, kind: "MCQ" | "TRUE_FALSE" | "MIXED"): Promise<GenQuestion[] | null> {
-  const key = process.env.ANTHROPIC_API_KEY;
-  if (!key) return null;
+export function aiConfigured(): boolean {
+  return Boolean(process.env.ANTHROPIC_API_KEY || process.env.GEMINI_API_KEY);
+}
+
+function buildPrompt(text: string, count: number, kind: "MCQ" | "TRUE_FALSE" | "MIXED"): string {
   const kindText =
     kind === "MCQ" ? "all multiple-choice (exactly 4 options)" :
     kind === "TRUE_FALSE" ? "all True/False" :
-    "a mix of multiple-choice (exactly 4 options) and True/False";
-  const prompt =
-    `Write ${count} exam questions (${kindText}) based ONLY on the study notes below, in the same language as the notes. ` +
-    `Each MCQ has exactly one correct option; True/False questions have options "True" and "False". Add a one-sentence explanation. ` +
-    `Reply with ONLY a JSON array, no other text, in this shape: ` +
-    `[{"type":"MCQ","text":"...","options":[{"text":"...","isCorrect":true},{"text":"...","isCorrect":false}],"explanation":"..."}]\n\nNOTES:\n${text.slice(0, 24000)}`;
+    "mostly multiple-choice (exactly 4 options) with a few True/False";
+  return (
+    `You are an experienced Islamic studies and Arabic teacher writing an examination for school students.\n` +
+    `Write ${count} high-quality exam questions (${kindText}) from the study notes below, in the same language as the notes.\n\n` +
+    `Rules:\n` +
+    `- Test understanding, reasons, meanings, rulings and application - not copying a sentence with a word missing.\n` +
+    `- Write each question as a complete, natural, polite question or statement. Never say "according to the text/notes/passage".\n` +
+    `- Cover different parts of the notes; no two questions about the same fact; mix easy and harder questions.\n` +
+    `- MCQ: exactly 4 options, exactly one correct. Wrong options must be believable (related terms, common mistakes), similar in length to the right one, and never "all of the above" or "none of the above". Put the correct option in a random position.\n` +
+    `- True/False: options are "True" and "False"; make false statements subtly wrong, not absurd.\n` +
+    `- Use only facts that are in the notes. Add a one-sentence explanation of why the answer is correct.\n\n` +
+    `Reply with ONLY a JSON array, no other text, in this shape:\n` +
+    `[{"type":"MCQ","text":"...","options":[{"text":"...","isCorrect":false},{"text":"...","isCorrect":true},{"text":"...","isCorrect":false},{"text":"...","isCorrect":false}],"explanation":"..."}]\n\n` +
+    `NOTES:\n${text.slice(0, 24000)}`
+  );
+}
+
+async function callAnthropic(prompt: string): Promise<string | null> {
+  const key = process.env.ANTHROPIC_API_KEY;
+  if (!key) return null;
+  const r = await fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01" },
+    body: JSON.stringify({
+      model: process.env.EXAM_AI_MODEL || "claude-sonnet-5-5",
+      max_tokens: 8000,
+      messages: [{ role: "user", content: prompt }]
+    })
+  });
+  if (!r.ok) {
+    console.error("Anthropic question generation failed:", r.status, (await r.text().catch(() => "")).slice(0, 300));
+    return null;
+  }
+  const data: any = await r.json();
+  return (data.content || []).map((c: any) => c.text || "").join("");
+}
+
+async function callGemini(prompt: string): Promise<string | null> {
+  const key = process.env.GEMINI_API_KEY;
+  if (!key) return null;
+  const model = process.env.GEMINI_MODEL || "gemini-2.0-flash";
+  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      contents: [{ role: "user", parts: [{ text: prompt }] }],
+      generationConfig: { temperature: 0.7, maxOutputTokens: 8000, responseMimeType: "application/json" }
+    })
+  });
+  if (!r.ok) {
+    console.error("Gemini question generation failed:", r.status, (await r.text().catch(() => "")).slice(0, 300));
+    return null;
+  }
+  const data: any = await r.json();
+  return (data.candidates?.[0]?.content?.parts || []).map((p: any) => p.text || "").join("");
+}
+
+function shuffle<T>(a: T[]): T[] {
+  const b = a.slice();
+  for (let i = b.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [b[i], b[j]] = [b[j], b[i]];
+  }
+  return b;
+}
+
+export async function generateWithAI(text: string, count: number, kind: "MCQ" | "TRUE_FALSE" | "MIXED"): Promise<GenQuestion[] | null> {
+  if (!aiConfigured()) return null;
+  const prompt = buildPrompt(text, count, kind);
   try {
-    const r = await fetch("https://api.anthropic.com/v1/messages", {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01" },
-      body: JSON.stringify({
-        model: process.env.EXAM_AI_MODEL || "claude-sonnet-5-5",
-        max_tokens: 6000,
-        messages: [{ role: "user", content: prompt }]
-      })
-    });
-    if (!r.ok) return null;
-    const data: any = await r.json();
-    const raw: string = (data.content || []).map((c: any) => c.text || "").join("");
+    const raw = (await callAnthropic(prompt)) || (await callGemini(prompt));
+    if (!raw) return null;
     const a = raw.indexOf("["), b = raw.lastIndexOf("]");
     if (a < 0 || b < a) return null;
     const arr = JSON.parse(raw.slice(a, b + 1));
     const good: GenQuestion[] = [];
     for (const q of arr) {
       const type = q.type === "TRUE_FALSE" ? "TRUE_FALSE" : "MCQ";
-      const options = Array.isArray(q.options)
+      let options = Array.isArray(q.options)
         ? q.options.map((o: any) => ({ text: String(o.text || "").trim(), isCorrect: Boolean(o.isCorrect) })).filter((o: any) => o.text)
         : [];
       if (!q.text || options.length < 2 || options.filter((o: any) => o.isCorrect).length !== 1) continue;
+      if (type === "MCQ") options = shuffle(options);
       good.push({ text: String(q.text).trim(), type, explanation: q.explanation ? String(q.explanation) : undefined, options });
     }
     return good.length ? good.slice(0, count) : null;
-  } catch {
+  } catch (e) {
+    console.error("generateWithAI error:", e);
     return null;
   }
 }
