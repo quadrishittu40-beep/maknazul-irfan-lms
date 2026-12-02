@@ -10,6 +10,7 @@ import { code128Widths } from "../utils/barcode";
 import crypto from "crypto";
 import { env } from "../config/env";
 import { ensureMatricNumber } from "../services/matric.service";
+import { feeForLevel, currentPeriod, periodInfo } from "../services/termfee.service";
 
 const GREEN = "#064e3b";
 const GOLD = "#b8932a";
@@ -852,22 +853,6 @@ export async function receiptByReferencePdf(req: AuthenticatedRequest, res: Resp
     const me = req.user!;
     const reference = String(req.params.reference);
     const userSel = { select: { id: true, firstName: true, lastName: true, email: true } };
-
-    /* Admission fee paid before the account exists (public sign-up). The reference is the key. */
-    const regPay = await prisma.registrationPayment.findUnique({ where: { reference } });
-    if (regPay) {
-      if (regPay.status !== "PAID") return failure(res, "A receipt is only available for paid fees.", 400);
-      return renderReceipt(res, {
-        reference: regPay.reference,
-        name: regPay.email,
-        email: regPay.email,
-        purpose: "Admission Fee",
-        method: "PAYSTACK",
-        amount: Number(regPay.amount),
-        currency: "NGN",
-        paidAt: regPay.updatedAt || regPay.createdAt
-      });
-    }
 
     const term = await prisma.termFee.findUnique({ where: { reference }, select: { id: true } });
     if (term) { req.params.id = term.id; return termFeeReceiptPdf(req, res); }
@@ -2190,5 +2175,173 @@ export async function idCardPdf(req: AuthenticatedRequest, res: Response) {
   } catch (error) {
     console.error("idCardPdf error:", error);
     if (!res.headersSent) failure(res, "Unable to create the ID card PDF.", 500);
+  }
+}
+
+
+/* =========================================================
+   ADMISSION RECEIPT FOR SIGN-UP (public: the payment reference is the key)
+========================================================= */
+export async function registrationReceiptPdf(req: any, res: Response) {
+  try {
+    const reference = String(req.params.reference || "");
+    const regPay = await prisma.registrationPayment.findUnique({ where: { reference } });
+    if (!regPay) return failure(res, "Payment not found.", 404);
+    if (regPay.status !== "PAID") return failure(res, "A receipt is only available for paid fees.", 400);
+    return renderReceipt(res, {
+      reference: regPay.reference,
+      name: regPay.email,
+      email: regPay.email,
+      purpose: "Admission Fee",
+      method: "PAYSTACK",
+      amount: Number(regPay.amount),
+      currency: "NGN",
+      paidAt: regPay.updatedAt || regPay.createdAt
+    });
+  } catch (error) {
+    console.error("registrationReceiptPdf error:", error);
+    if (!res.headersSent) failure(res, "Unable to create the receipt.", 500);
+  }
+}
+
+/* =========================================================
+   FINANCE REPORT (admin): quarterly fees collected, paid and owing
+========================================================= */
+export async function financeReportPdf(req: AuthenticatedRequest, res: Response) {
+  try {
+    if (req.user!.role !== "ADMIN") return failure(res, "Access denied.", 403);
+    const period = periodInfo(String(req.query.period || currentPeriod().period));
+    const naira = (n: number) => "N" + Math.round(n).toLocaleString("en-NG");
+
+    const students = await prisma.studentProfile.findMany({
+      where: { status: { in: ["APPROVED", "ENROLLED"] } },
+      select: {
+        matricNumber: true,
+        user: { select: { firstName: true, lastName: true } },
+        level: { select: { name: true } },
+        termFees: { where: { period: period.period } }
+      },
+      orderBy: { createdAt: "asc" }
+    });
+
+    type Row = { name: string; id: string; level: string; amount: number; paid: boolean; method: string; date: Date | null };
+    const rows: Row[] = [];
+    for (const s of students) {
+      const amount = feeForLevel(s.level?.name);
+      if (amount === null) continue;
+      const f = s.termFees[0];
+      const paid = f?.status === "PAID";
+      rows.push({
+        name: `${s.user.firstName} ${s.user.lastName}`.trim(),
+        id: s.matricNumber || "-",
+        level: s.level?.name || "-",
+        amount: paid ? Number(f!.amount) : amount,
+        paid,
+        method: paid ? String(f!.provider).replace("_", " ") : "",
+        date: paid ? f!.paidAt || null : null
+      });
+    }
+    const paidRows = rows.filter((r) => r.paid);
+    const owingRows = rows.filter((r) => !r.paid);
+    const collected = paidRows.reduce((t, r) => t + r.amount, 0);
+    const outstanding = owingRows.reduce((t, r) => t + r.amount, 0);
+    const rate = rows.length ? Math.round((paidRows.length / rows.length) * 100) : 0;
+
+    const levels = new Map<string, { n: number; paid: number; got: number; owe: number }>();
+    rows.forEach((r) => {
+      const l = levels.get(r.level) || { n: 0, paid: 0, got: 0, owe: 0 };
+      l.n += 1;
+      if (r.paid) { l.paid += 1; l.got += r.amount; } else l.owe += r.amount;
+      levels.set(r.level, l);
+    });
+
+    const history = await prisma.termFee.groupBy({
+      by: ["period"],
+      where: { status: "PAID" },
+      _sum: { amount: true },
+      _count: { _all: true },
+      orderBy: { period: "desc" },
+      take: 8
+    });
+
+    const doc = startPdf(res, `Finance_Report_${period.period}`);
+    letterhead(doc, "Quarterly Fees Finance Report");
+    doc.font("Body").fontSize(10).fillColor(GREY).text(`${period.label}   |   Prepared: ${fmtDate(new Date())}`, 50, 122);
+
+    summaryBoxes(doc, 142, [
+      ["EXPECTED", naira(collected + outstanding)],
+      ["COLLECTED", naira(collected)],
+      ["OUTSTANDING", naira(outstanding)],
+      ["PAID", `${paidRows.length}/${rows.length} (${rate}%)`]
+    ]);
+    doc.y = 208;
+
+    type Col = { t: string; x: number; w: number };
+    function table(title: string, cols: Col[], data: string[][], empty: string) {
+      if (doc.y > doc.page.height - 140) { doc.addPage(); doc.y = 50; }
+      doc.font("Body-Bold").fontSize(11).fillColor(GREEN).text(title, 50, doc.y);
+      doc.y += 8;
+      const head = () => {
+        const y = doc.y + 6;
+        doc.rect(50, y - 3, 500, 18).fill(GREEN);
+        doc.fillColor("#ffffff").font("Body-Bold").fontSize(9);
+        cols.forEach((c) => doc.text(c.t, c.x + 3, y, { width: c.w, lineBreak: false }));
+        doc.y = y + 22;
+      };
+      head();
+      if (!data.length) doc.font("Body").fontSize(10).fillColor(GREY).text(empty, 53, doc.y);
+      data.forEach((r, i) => {
+        if (doc.y > doc.page.height - 90) { doc.addPage(); doc.y = 50; head(); }
+        const y = doc.y;
+        if (i % 2 === 0) doc.rect(50, y - 3, 500, 18).fill("#f3f7f5");
+        doc.fillColor("#111111").font("Body").fontSize(9);
+        r.forEach((v, k) => doc.text(v, cols[k].x + 3, y, { width: cols[k].w - 6, height: 12, ellipsis: true, lineBreak: false }));
+        doc.y = y + 20;
+      });
+      doc.y += 12;
+    }
+
+    table(
+      "FEES PER QUARTER (ALL PAYMENTS RECEIVED)",
+      [{ t: "Quarter", x: 50, w: 200 }, { t: "Payments", x: 252, w: 100 }, { t: "Total collected", x: 354, w: 196 }],
+      history.map((h) => [periodInfo(h.period).label, String(h._count._all), naira(Number(h._sum.amount || 0))]),
+      "No fees paid yet."
+    );
+
+    table(
+      `BY LEVEL - ${period.label.toUpperCase()}`,
+      [
+        { t: "Level", x: 50, w: 150 }, { t: "Students", x: 202, w: 55 }, { t: "Paid", x: 259, w: 45 },
+        { t: "Owing", x: 306, w: 45 }, { t: "Collected", x: 353, w: 100 }, { t: "Outstanding", x: 455, w: 95 }
+      ],
+      Array.from(levels.entries()).map(([k, v]) => [k, String(v.n), String(v.paid), String(v.n - v.paid), naira(v.got), naira(v.owe)]),
+      "No students with a fee level yet."
+    );
+
+    table(
+      "STUDENTS WHO HAVE PAID",
+      [
+        { t: "Student", x: 50, w: 165 }, { t: "ID number", x: 217, w: 90 }, { t: "Level", x: 309, w: 100 },
+        { t: "Amount", x: 411, w: 70 }, { t: "Method / date", x: 483, w: 67 }
+      ],
+      paidRows.map((r) => [r.name, r.id, r.level, naira(r.amount), `${r.method.slice(0, 4)} ${r.date ? new Date(r.date).toLocaleDateString("en-GB") : ""}`]),
+      "Nobody has paid for this quarter yet."
+    );
+
+    table(
+      "STUDENTS WHO OWE",
+      [
+        { t: "Student", x: 50, w: 190 }, { t: "ID number", x: 242, w: 100 },
+        { t: "Level", x: 344, w: 110 }, { t: "Amount owed", x: 456, w: 94 }
+      ],
+      owingRows.map((r) => [r.name, r.id, r.level, naira(r.amount)]),
+      "Everyone has paid for this quarter."
+    );
+
+    sheetSignatures(doc, "ADMINISTRATOR");
+    doc.end();
+  } catch (error) {
+    console.error("financeReportPdf error:", error);
+    if (!res.headersSent) failure(res, "Unable to create the finance report.", 500);
   }
 }
