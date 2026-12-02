@@ -1,9 +1,9 @@
 /* After a successful payment: pop up a prompt to download the receipt straight away. */
 (function () {
   "use strict";
-  window.promptReceipt = function (reference, title) {
+  window.promptReceipt = function (reference, title, customUrl) {
     if (!reference || document.getElementById("rcptBox")) return;
-    var url = "/api/pdf/receipt/ref/" + encodeURIComponent(reference);
+    var url = customUrl || "/api/pdf/receipt/ref/" + encodeURIComponent(reference);
     var o = document.createElement("div");
     o.id = "rcptBox";
     o.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:10000;display:flex;align-items:center;justify-content:center;padding:18px;font-family:Arial,sans-serif";

@@ -1365,6 +1365,19 @@
         </p>
 
       </div>
+      <div style="margin:0 0 14px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <select id="finQuarter" style="padding:9px;border-radius:7px;border:1px solid #cfd8d3;font-size:13px"></select>
+        <a id="finLink" href="#" target="_blank" style="display:inline-block;background:#064e3b;color:#fff;text-decoration:none;font-weight:bold;padding:9px 14px;border-radius:7px;font-size:13px">Finance Report (PDF)</a>
+      </div>
+      <script>
+      (function(){
+        var sel=document.getElementById("finQuarter"),lnk=document.getElementById("finLink"),d=new Date(Date.now()+3600000),y=d.getUTCFullYear(),q=Math.floor(d.getUTCMonth()/3)+1;
+        for(var k=0;k<8;k++){var o=document.createElement("option");o.value=y+"-Q"+q;o.textContent="Quarter "+q+", "+y;sel.appendChild(o);q--;if(q<1){q=4;y--;}}
+        function set(){lnk.href="/api/pdf/finance-report?period="+encodeURIComponent(sel.value);}
+        sel.addEventListener("change",set);set();
+      })();
+      </script>
+
 
       <div id="paymentMessage" class="message"></div>
 
