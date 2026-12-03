@@ -206,6 +206,154 @@ async function callAnthropic(prompt: string): Promise<string | null> {
 async function callGemini(prompt: string): Promise<string | null> {
   const key = process.env.GEMINI_API_KEY;
   if (!key) return null;
+  // Google retires model names often, so try a few current ones until one answers.
+  const models = [process.env.GEMINI_MODEL, "gemini-2.5-flash", "gemini-flash-latest", "gemini-2.5-flash-lite", "gemini-2.0-flash"].filter(Boolean) as string[];
+  for (const model of models) {
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        contents: [{ role: "user", parts: [{ text: prompt }] }],
+        generationConfig: { temperature: 0.7, maxOutputTokens: 16000, responseMimeType: "application/json" }
+      })
+    });
+    if (!r.ok) {
+      console.error(`Gemini (${model}) question generation failed:`, r.status, (await r.text().catch(() => "")).slice(0, 300));
+      if (r.status === 404 || r.status === 400 || r.status === 503) continue;
+      return null;
+    }
+    const data: any = await r.json();
+    const out = (data.candidates?.[0]?.content?.parts || []).map((p: any) => p.text || "").join("");
+    if (out) return out;
+  }
+  return null;
+}
+
+function shuffle<T>(a: T[]): T[] {
+  const r = [...a];
+  for (let i = r.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [r[i], r[j]] = [r[j], r[i]];
+  }
+  return r;
+}
+
+function splitSentences(text: string): string[] {
+  const seen = new Set<string>();
+  return text
+    .replace(/\r/g, "\n")
+    .split(/\n+/)
+    .flatMap((line) => line.replace(/\s+/g, " ").trim().split(/(?<=[.!?؟۔])\s+/))
+    .map((s) => s.trim())
+    .filter((s) => {
+      const n = s.split(" ").length;
+      if (n < 6 || n > 40 || seen.has(s)) return false;
+      seen.add(s);
+      return true;
+    });
+}
+
+export function generateBuiltIn(text: string, count: number, kind: "MCQ" | "TRUE_FALSE" | "MIXED"): GenQuestion[] {
+  const sentences = shuffle(splitSentences(text));
+  const pool = new Map<string, string>(); // lower -> original
+  for (const s of sentences) {
+    for (const raw of s.split(" ")) {
+      const w = clean(raw);
+      if (w.length >= 4 && !STOP.has(w.toLowerCase())) pool.set(w.toLowerCase(), w);
+    }
+  }
+  const all = [...pool.values()];
+  const out: GenQuestion[] = [];
+
+  for (const s of sentences) {
+    if (out.length >= count) break;
+    const words = s.split(" ");
+    const cands = words
+      .map((raw, i) => ({ i, w: clean(raw) }))
+      .filter((c) => c.i > 0 && c.w.length >= 4 && !STOP.has(c.w.toLowerCase()));
+    if (!cands.length) continue;
+    const pref = cands.filter((c) => shape(c.w) === "cap" || shape(c.w) === "num" || shape(c.w) === "ar");
+    const pick = (pref.length ? pref : cands.sort((a, b) => b.w.length - a.w.length).slice(0, 3))[
+      Math.floor(Math.random() * (pref.length ? pref.length : Math.min(3, cands.length)))
+    ];
+    const answer = pick.w;
+    const sh = shape(answer);
+    const distract = shuffle(all.filter((w) => w.toLowerCase() !== answer.toLowerCase() && shape(w) === sh)).slice(0, 3);
+    const swap = (rep: string) => words.map((w, i) => (i === pick.i ? w.replace(answer, rep) : w)).join(" ");
+
+    const wantTF = kind === "TRUE_FALSE" || (kind === "MIXED" && out.length % 2 === 1);
+    if (wantTF) {
+      if (!distract.length) continue;
+      const makeTrue = Math.random() < 0.5;
+      out.push({
+        text: "True or False: " + (makeTrue ? s : swap(distract[0])),
+        type: "TRUE_FALSE",
+        explanation: makeTrue ? undefined : `The correct word is "${answer}".`,
+        options: [
+          { text: "True", isCorrect: makeTrue },
+          { text: "False", isCorrect: !makeTrue }
+        ]
+      });
+    } else {
+      if (distract.length < 3) continue;
+      const opts = shuffle([answer, ...distract]).map((t) => ({ text: t, isCorrect: t === answer }));
+      out.push({ text: "Fill in the blank: " + swap("_____"), type: "MCQ", options: opts });
+    }
+  }
+  return out;
+}
+
+/* ------------------------------------------------------------------
+   Optional AI generator (used when ANTHROPIC_API_KEY is set in Render)
+------------------------------------------------------------------ */
+export function aiConfigured(): boolean {
+  return Boolean(process.env.ANTHROPIC_API_KEY || process.env.GEMINI_API_KEY);
+}
+
+function buildPrompt(text: string, count: number, kind: "MCQ" | "TRUE_FALSE" | "MIXED"): string {
+  const kindText =
+    kind === "MCQ" ? "all multiple-choice (exactly 4 options)" :
+    kind === "TRUE_FALSE" ? "all True/False" :
+    "mostly multiple-choice (exactly 4 options) with a few True/False";
+  return (
+    `You are an experienced Islamic studies and Arabic teacher writing an examination for school students.\n` +
+    `Write ${count} high-quality exam questions (${kindText}) from the study notes below, in the same language as the notes.\n\n` +
+    `Rules:\n` +
+    `- Test understanding, reasons, meanings, rulings and application - not copying a sentence with a word missing.\n` +
+    `- Write each question as a complete, natural, polite question or statement. Never say "according to the text/notes/passage".\n` +
+    `- Cover different parts of the notes; no two questions about the same fact; mix easy and harder questions.\n` +
+    `- MCQ: exactly 4 options, exactly one correct. Wrong options must be believable (related terms, common mistakes), similar in length to the right one, and never "all of the above" or "none of the above". Put the correct option in a random position.\n` +
+    `- True/False: options are "True" and "False"; make false statements subtly wrong, not absurd.\n` +
+    `- Use only facts that are in the notes. Add a one-sentence explanation of why the answer is correct.\n\n` +
+    `Reply with ONLY a JSON array, no other text, in this shape:\n` +
+    `[{"type":"MCQ","text":"...","options":[{"text":"...","isCorrect":false},{"text":"...","isCorrect":true},{"text":"...","isCorrect":false},{"text":"...","isCorrect":false}],"explanation":"..."}]\n\n` +
+    `NOTES:\n${text.slice(0, 24000)}`
+  );
+}
+
+async function callAnthropic(prompt: string): Promise<string | null> {
+  const key = process.env.ANTHROPIC_API_KEY;
+  if (!key) return null;
+  const r = await fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01" },
+    body: JSON.stringify({
+      model: process.env.EXAM_AI_MODEL || "claude-sonnet-5-5",
+      max_tokens: 8000,
+      messages: [{ role: "user", content: prompt }]
+    })
+  });
+  if (!r.ok) {
+    console.error("Anthropic question generation failed:", r.status, (await r.text().catch(() => "")).slice(0, 300));
+    return null;
+  }
+  const data: any = await r.json();
+  return (data.content || []).map((c: any) => c.text || "").join("");
+}
+
+async function callGemini(prompt: string): Promise<string | null> {
+  const key = process.env.GEMINI_API_KEY;
+  if (!key) return null;
   const model = process.env.GEMINI_MODEL || "gemini-2.0-flash";
   const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`, {
     method: "POST",
