@@ -689,101 +689,133 @@ type ReceiptData = {
   amount: number;
   currency: string;
   paidAt: Date;
+  studentId?: string;
 };
 
-function renderReceipt(res: Response, d: ReceiptData) {
-  const money = `${d.currency === "NGN" ? "NGN " : d.currency + " "}${d.amount.toLocaleString("en-NG", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-  const when = new Date(d.paidAt);
-  const dateStr = when.toLocaleDateString("en-GB", { timeZone: "Africa/Lagos", day: "2-digit", month: "long", year: "numeric" });
-  const timeStr = when.toLocaleTimeString("en-GB", { timeZone: "Africa/Lagos", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: true });
-  const doc = startPdf(res, `Receipt_${d.reference}`);
-  const w = doc.page.width;
+const ONES = ["", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen", "Seventeen", "Eighteen", "Nineteen"];
+const TENS = ["", "", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", "Eighty", "Ninety"];
 
-  // faint logo watermark
-  try {
-    if (fs.existsSync(LOGO_PATH)) {
-      doc.save();
-      doc.opacity(0.07);
-      doc.image(LOGO_PATH, w / 2 - 150, 250, { fit: [300, 300] });
-      doc.restore();
-    }
-  } catch {
-    /* optional */
+function wordsBelowThousand(n: number): string {
+  const out: string[] = [];
+  if (n >= 100) {
+    out.push(ONES[Math.floor(n / 100)] + " Hundred");
+    n %= 100;
+    if (n) out.push("and");
   }
-
-  letterhead(doc, "Official Payment Receipt");
-
-  doc.font("Body").fontSize(9).fillColor(GREY).text("RECEIPT NO.", 50, 124);
-  doc.font("Body-Bold").fontSize(12).fillColor("#111111").text(d.reference, 50, 137, { width: 230 });
-  doc.font("Body").fontSize(9).fillColor(GREY).text("DATE", 300, 124);
-  doc.font("Body-Bold").fontSize(12).fillColor("#111111").text(dateStr, 300, 137, { width: 150 });
-  doc.font("Body").fontSize(9).fillColor(GREY).text("TIME (WAT)", 460, 124);
-  doc.font("Body-Bold").fontSize(12).fillColor("#111111").text(timeStr, 460, 137, { width: 100 });
-
-  const rows: Array<[string, string]> = [
-    ["Received from", d.name],
-    ["Email", d.email],
-    ["Payment for", d.purpose],
-    ["Payment method", d.method],
-    ["Status", "PAID"]
-  ];
-  let y = 180;
-  rows.forEach(([k, v], i) => {
-    if (i % 2 === 0) doc.rect(50, y - 5, 500, 26).fill("#f3f7f5");
-    doc.font("Body").fontSize(10).fillColor(GREY).text(k, 60, y, { width: 150 });
-    doc.font("Body-Bold").fontSize(11).fillColor("#111111").text(v, 215, y, { width: 330 });
-    y += 26;
-  });
-
-  doc.rect(50, y + 10, 500, 46).fill(GREEN);
-  doc.font("Body-Bold").fontSize(12).fillColor("#ffffff").text("AMOUNT PAID", 66, y + 26);
-  doc.font("Body-Bold").fontSize(20).fillColor("#ffffff")
-    .text(money, 250, y + 20, { width: 290, align: "right" });
-
-  const qy = y + 85;
-  drawQr(
-    doc,
-    [
-      "MAKNAZUL IRFAN ACADEMY",
-      "PAYMENT RECEIPT",
-      `Receipt No: ${d.reference}`,
-      `Name: ${d.name}`,
-      `For: ${d.purpose}`,
-      `Amount: ${money}`,
-      `Date: ${dateStr}`,
-      `Time: ${timeStr} (WAT)`
-    ].join("\n"),
-    50,
-    qy,
-    92
-  );
-
-  drawBarcode(doc, d.reference, 165, qy, 230, 34);
-
-  // signature: the academy's real signature, above the line
-  const sy = qy + 128;
-  let signed = false;
-  try {
-    if (fs.existsSync(SIGNATURE_PATH)) {
-      doc.image(SIGNATURE_PATH, 190, sy - 62, { fit: [120, 60], align: "center", valign: "bottom" });
-      signed = true;
-    }
-  } catch {
-    /* fall back to the line only */
+  if (n >= 20) {
+    out.push(TENS[Math.floor(n / 10)] + (n % 10 ? "-" + ONES[n % 10] : ""));
+  } else if (n > 0) {
+    out.push(ONES[n]);
   }
-  void signed;
-  doc.lineWidth(0.8).strokeColor(GREEN).moveTo(160, sy).lineTo(340, sy).stroke();
-  doc.font("Body-Bold").fontSize(9).fillColor(GREY)
-    .text("AUTHORISED SIGNATURE", 160, sy + 4, { width: 180, align: "center" });
-  doc.font("Body").fontSize(8).fillColor(GREY)
-    .text("Bursar / Accounts Office", 160, sy + 16, { width: 180, align: "center" });
+  return out.join(" ");
+}
 
-  drawStamp(doc, 470, qy + 52, 56);
+function nairaInWords(amount: number): string {
+  const naira = Math.floor(Math.abs(amount));
+  const kobo = Math.round((Math.abs(amount) - naira) * 100);
+  const scales: Array<[number, string]> = [[1e9, "Billion"], [1e6, "Million"], [1e3, "Thousand"]];
+  let rest = naira;
+  const parts: string[] = [];
+  for (const [v, name] of scales) {
+    if (rest >= v) {
+      parts.push(wordsBelowThousand(Math.floor(rest / v)) + " " + name);
+      rest %= v;
+    }
+  }
+  if (rest) parts.push((parts.length && rest < 100 ? "and " : "") + wordsBelowThousand(rest));
+  const nairaText = (parts.join(" ").trim() || "Zero") + " Naira";
+  return kobo ? `${nairaText} and ${wordsBelowThousand(kobo)} Kobo Only` : `${nairaText} Only`;
+}
 
-  doc.font("Body").fontSize(8.5).fillColor(GREY)
-    .text(`Issued on ${dateStr} at ${timeStr} (WAT). This receipt was generated electronically. Scan the QR code to see the payment details.`,
-      50, sy + 52, { width: 500, align: "center" });
-  doc.end();
+async function renderReceipt(res: Response, d: ReceiptData) {
+  try {
+    let studentId = d.studentId || "";
+    if (!studentId && d.email) {
+      const u = await prisma.user
+        .findUnique({ where: { email: d.email.toLowerCase() }, select: { studentProfile: { select: { matricNumber: true } } } })
+        .catch(() => null);
+      studentId = (u as any)?.studentProfile?.matricNumber || "";
+    }
+    if (!studentId) studentId = "Not yet issued";
+
+    const when = new Date(d.paidAt);
+    const dateStr = when.toLocaleDateString("en-GB", { timeZone: "Africa/Lagos", day: "2-digit", month: "long", year: "numeric" });
+    const timeStr = when.toLocaleTimeString("en-GB", { timeZone: "Africa/Lagos", hour: "2-digit", minute: "2-digit", hour12: false });
+    const whole = Math.abs(d.amount - Math.round(d.amount)) < 0.005;
+    const sym = d.currency === "NGN" ? "₦" : d.currency + " ";
+    const money = sym + d.amount.toLocaleString("en-NG", { minimumFractionDigits: whole ? 0 : 2, maximumFractionDigits: 2 });
+    const method = String(d.method || "").replace(/_/g, " ");
+
+    const doc = startPdf(res, `Receipt_${d.reference}`);
+    const X = 50;
+    const W = 495;
+    const DARK = "#17372e";
+    const GOLD = "#b8862b";
+
+    function copy(oy: number, label: string) {
+      doc.lineWidth(1.5).strokeColor(DARK).rect(X, oy, W, 352).stroke();
+      try {
+        if (fs.existsSync(LOGO_PATH)) doc.image(LOGO_PATH, X + 12, oy + 12, { fit: [46, 46] });
+      } catch { /* optional */ }
+      doc.font("Serif-Bold").fontSize(16).fillColor(DARK).text("Maknazul 'Irfan Academy", X + 66, oy + 14, { width: 290, lineBreak: false });
+      doc.font("Serif-Bold").fontSize(7).fillColor(DARK)
+        .text("Online Islamic & Arabic Institution — Knowledge · Faith · Excellence", X + 66, oy + 36, { width: 330, lineBreak: false });
+      doc.font("Serif-Bold").fontSize(7).fillColor(DARK)
+        .text("0808 492 9862 · maknazulirfanacademy@gmail.com", X + 66, oy + 46, { width: 330, lineBreak: false });
+
+      doc.rect(X + W - 112, oy + 12, 100, 17).fill(GOLD);
+      doc.font("Serif-Bold").fontSize(7).fillColor("#ffffff")
+        .text(label, X + W - 112, oy + 17, { width: 100, align: "center", characterSpacing: 0.8, lineBreak: false });
+
+      doc.lineWidth(0.8).strokeColor(DARK).moveTo(X + 12, oy + 66).lineTo(X + W - 12, oy + 66).stroke();
+      doc.rect(X + 12, oy + 70, W - 24, 20).fill(DARK);
+      doc.font("Serif-Bold").fontSize(10).fillColor("#ffffff")
+        .text("OFFICIAL PAYMENT RECEIPT", X + 12, oy + 76, { width: W - 24, align: "center", characterSpacing: 1.6, lineBreak: false });
+
+      const rows: Array<[string, string]> = [
+        ["Received From", d.name],
+        ["Student ID", studentId],
+        ["Description", d.purpose],
+        ["Payment Method", method],
+        ["Transaction Reference", d.reference],
+        ["Date & Time", `${dateStr}, ${timeStr}`]
+      ];
+      let y = oy + 102;
+      rows.forEach(([k, v]) => {
+        doc.font("Serif-Bold").fontSize(9).fillColor(GREY).text(k, X + 12, y, { width: 125, lineBreak: false });
+        doc.font("Serif-Bold").fontSize(9.5).fillColor("#111111").text(v, X + 140, y, { width: W - 160, height: 12, ellipsis: true, lineBreak: false });
+        y += 17;
+      });
+
+      const by = oy + 210;
+      doc.lineWidth(2).strokeColor(DARK).rect(X + 12, by, W - 24, 36).stroke();
+      doc.font("Serif-Bold").fontSize(10).fillColor(DARK).text("Total Amount Paid", X + 24, by + 13, { lineBreak: false });
+      doc.font("Serif-Bold").fontSize(20).fillColor(DARK).text(money, X + 150, by + 8, { width: W - 186, align: "right", lineBreak: false });
+      doc.font("Serif-Bold").fontSize(9).fillColor("#111111")
+        .text(`Amount in words: ${nairaInWords(d.amount)}`, X + 12, by + 44, { width: W - 24, lineBreak: false });
+
+      const ay = oy + 280;
+      doc.font("Serif-Bold").fontSize(7.5).fillColor("#111111").text("Payment\nAcknowledged:", X + 12, ay, { width: 80 });
+      drawBarcode(doc, d.reference, X + 100, ay - 2, 345, 26);
+      try {
+        if (fs.existsSync(SIGNATURE_PATH)) doc.image(SIGNATURE_PATH, X + 12, ay + 20, { fit: [76, 26] });
+      } catch { /* optional */ }
+      doc.font("Serif-Bold").fontSize(7).fillColor(DARK).text("BURSAR", X + 12, ay + 47, { characterSpacing: 1.4, lineBreak: false });
+      doc.lineWidth(0.5).strokeColor("#bbbbbb").moveTo(X + 12, ay + 58).lineTo(X + W - 12, ay + 58).stroke();
+      doc.font("Serif").fontSize(7).fillColor("#111111")
+        .text("System-generated receipt, valid without a signature. Thank you for your payment.", X + 12, ay + 62, { width: W - 24, lineBreak: false });
+    }
+
+    copy(40, "INSTITUTION COPY");
+    doc.lineWidth(0.8).strokeColor("#888888").dash(3, { space: 3 }).moveTo(X, 416).lineTo(X + W, 416).stroke().undash();
+    doc.rect(X + W / 2 - 38, 410, 76, 12).fill("#ffffff");
+    doc.font("Body").fontSize(7).fillColor("#555555").text("✂ cut here", X + W / 2 - 38, 413, { width: 76, align: "center", lineBreak: false });
+    copy(430, "STUDENT COPY");
+    doc.end();
+  } catch (error) {
+    console.error("renderReceipt error:", error);
+    if (!res.headersSent) failure(res, "Unable to create the receipt.", 500);
+  }
 }
 
 export async function receiptPdf(req: AuthenticatedRequest, res: Response) {
