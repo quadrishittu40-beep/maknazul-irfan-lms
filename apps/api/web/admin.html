@@ -3356,6 +3356,26 @@
   }
 
 
+  async function deleteCourse(id) {
+    const c = courses.find(x => x.id === id);
+    const name = c ? getCourseTitle(c) : "this course";
+    if (!confirm('Delete the course "' + name + '"? This cannot be undone.')) return;
+    try {
+      let r = await fetch(API + "/course-admin/" + encodeURIComponent(id), { method: "DELETE", credentials: "include" });
+      let d = await r.json().catch(() => ({}));
+      if (r.status === 409 && d.code === "NEEDS_CONFIRM") {
+        if (!confirm(d.message + " Deleting the course also removes their enrollment, its lectures and its tests. Delete anyway?")) return;
+        r = await fetch(API + "/course-admin/" + encodeURIComponent(id) + "?force=1", { method: "DELETE", credentials: "include" });
+        d = await r.json().catch(() => ({}));
+      }
+      if (!r.ok) { alert(d.message || "Could not delete the course."); return; }
+      alert(d.message || "Course deleted.");
+      loadCourses();
+    } catch (e) {
+      alert(e.message || "Could not delete the course.");
+    }
+  }
+
   function renderCourses() {
 
     const table =
@@ -3480,6 +3500,13 @@
                 onclick="assignTeacher('${escapeHtml(course.id)}')"
               >
                 Assign teacher
+              </button>
+
+              <button
+                class="action-btn danger"
+                onclick="deleteCourse('${escapeHtml(course.id)}')"
+              >
+                Delete
               </button>
             </td>
 
