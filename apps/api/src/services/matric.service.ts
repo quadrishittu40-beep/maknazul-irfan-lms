@@ -55,11 +55,22 @@ export async function ensureMatricNumber(
       }
       if (mailConfigured()) {
         const link = (env.APP_URL || "").replace(/\/$/, "");
-        void sendMail(
-          profile.user.email,
-          "Your Student ID Number - MAKNAZUL IRFAN ACADEMY",
-          `Assalamu alaikum ${profile.user.firstName},\n\nCongratulations! Your admission has been approved.\n\nYour student ID number is: ${matric}\n\nTo log in, open ${link}/login.html and enter this ID number with the password you chose when registering (use "Forgot password" if you need a new one). Please keep the ID safe.\n\nMAKNAZUL IRFAN ACADEMY`
-        ).catch((e) => console.error("matric email failed:", e));
+        void (async () => {
+          let attachments: any[] | undefined;
+          try {
+            const { admissionLetterBuffer } = await import("../controllers/pdf.controller");
+            const pdf = await admissionLetterBuffer(profile.userId);
+            if (pdf) attachments = [{ filename: "Admission_Letter.pdf", content: pdf }];
+          } catch (e) {
+            console.error("admission letter attachment failed:", e);
+          }
+          await sendMail(
+            profile.user.email,
+            "Your Admission Letter and Student ID - MAKNAZUL IRFAN ACADEMY",
+            `Assalamu alaikum ${profile.user.firstName},\n\nCongratulations! Your admission has been approved.${attachments ? " Your admission letter is attached to this email." : ""}\n\nYour student ID number is: ${matric}\n\nTo log in, open ${link}/login.html and enter this ID number with the password you chose when registering (use "Forgot password" if you need a new one). Please keep the ID safe.\n\nMAKNAZUL IRFAN ACADEMY`,
+            attachments
+          );
+        })().catch((e) => console.error("matric email failed:", e));
       }
     }
     return matric;

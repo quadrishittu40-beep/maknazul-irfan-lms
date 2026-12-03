@@ -7,7 +7,9 @@ export function mailConfigured(): boolean {
   );
 }
 
-async function sendViaBrevo(to: string, subject: string, text: string): Promise<boolean> {
+export type MailAttachment = { filename: string; content: Buffer };
+
+async function sendViaBrevo(to: string, subject: string, text: string, attachments?: MailAttachment[]): Promise<boolean> {
   const senderEmail = process.env.MAIL_FROM_EMAIL || process.env.SMTP_USER || "";
   const res = await fetch("https://api.brevo.com/v3/smtp/email", {
     method: "POST",
@@ -20,7 +22,10 @@ async function sendViaBrevo(to: string, subject: string, text: string): Promise<
       sender: { name: process.env.MAIL_FROM_NAME || "MAKNAZUL IRFAN ACADEMY", email: senderEmail },
       to: [{ email: to }],
       subject,
-      textContent: text
+      textContent: text,
+      ...(attachments && attachments.length
+        ? { attachment: attachments.map((a) => ({ name: a.filename, content: a.content.toString("base64") })) }
+        : {})
     })
   });
   if (!res.ok) {
@@ -30,10 +35,10 @@ async function sendViaBrevo(to: string, subject: string, text: string): Promise<
   return true;
 }
 
-export async function sendMail(to: string, subject: string, text: string): Promise<boolean> {
+export async function sendMail(to: string, subject: string, text: string, attachments?: MailAttachment[]): Promise<boolean> {
   if (!mailConfigured()) return false;
   try {
-    if (process.env.BREVO_API_KEY) return await sendViaBrevo(to, subject, text);
+    if (process.env.BREVO_API_KEY) return await sendViaBrevo(to, subject, text, attachments);
 
     // eslint-disable-next-line @typescript-eslint/no-var-requires
     const nodemailer = require("nodemailer");
@@ -48,7 +53,8 @@ export async function sendMail(to: string, subject: string, text: string): Promi
       from: process.env.SMTP_FROM || `"MAKNAZUL IRFAN ACADEMY" <${process.env.SMTP_USER}>`,
       to,
       subject,
-      text
+      text,
+      attachments: (attachments || []).map((a) => ({ filename: a.filename, content: a.content }))
     });
     return true;
   } catch (e) {
