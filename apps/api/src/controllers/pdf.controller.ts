@@ -2377,3 +2377,32 @@ export async function financeReportPdf(req: AuthenticatedRequest, res: Response)
     if (!res.headersSent) failure(res, "Unable to create the finance report.", 500);
   }
 }
+
+
+/* Builds the admission letter as a PDF in memory (used to e-mail it after approval). */
+export async function admissionLetterBuffer(userId: string): Promise<Buffer | null> {
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const { Writable } = require("stream");
+  const chunks: Buffer[] = [];
+  let failed = false;
+  const fakeRes: any = new Writable({
+    write(chunk: any, _enc: any, cb: any) {
+      chunks.push(Buffer.from(chunk));
+      cb();
+    }
+  });
+  fakeRes.headersSent = false;
+  fakeRes.setHeader = () => fakeRes;
+  fakeRes.status = () => fakeRes;
+  fakeRes.json = () => {
+    failed = true;
+    fakeRes.end();
+    return fakeRes;
+  };
+  const done = new Promise<void>((resolve) => fakeRes.on("finish", () => resolve()));
+  const fakeReq: any = { query: { userId }, params: {}, user: { id: userId, role: "ADMIN" } };
+  await admissionLetterPdf(fakeReq, fakeRes);
+  await Promise.race([done, new Promise<void>((r) => setTimeout(r, 20000))]);
+  if (failed || !chunks.length) return null;
+  return Buffer.concat(chunks);
+}
