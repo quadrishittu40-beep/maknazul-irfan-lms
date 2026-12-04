@@ -1674,13 +1674,13 @@ export async function admissionLetterPdf(req: AuthenticatedRequest, res: Respons
       /* optional */
     }
     doc.lineWidth(1).strokeColor("#222222").moveTo(26, footerY + 76).lineTo(272, footerY + 76).stroke();
-    drawStamp(doc, 322, footerY + 84, 46);
+    drawStamp(doc, 340, footerY + 84, 46);
     doc.font("Serif-Bold").fontSize(10.5).fillColor("#111111")
       .text("Ustadh Abdul Qadir Hibatullah Shittu", 26, footerY + 81, { width: 262, lineBreak: false });
-    doc.font("Serif").fontSize(10).fillColor("#111111").text("Principal", 26, footerY + 96, { width: 262, lineBreak: false });
+    doc.font("Serif").fontSize(10).fillColor("#111111").text("Registrar", 26, footerY + 96, { width: 262, lineBreak: false });
     doc.font("Serif-Bold").fontSize(10).fillColor(GREEN).text("Maknazul ’Irfan Academy", 26, footerY + 109, { width: 262, lineBreak: false });
-    drawQr(doc, `MAKNAZUL IRFAN ADMISSION|${ref}|${fullName}`, 384, footerY + 44, 62);
-    doc.font("Body").fontSize(6.5).fillColor(GREY).text(ref, 366, footerY + 110, { width: 98, align: "center", lineBreak: false });
+    drawQr(doc, `MAKNAZUL IRFAN ADMISSION|${ref}|${fullName}`, 448, footerY + 44, 62);
+    doc.font("Body").fontSize(6.5).fillColor(GREY).text(ref, 430, footerY + 110, { width: 98, align: "center", lineBreak: false });
     doc.end();
   } catch (error) {
     console.error("admissionLetterPdf error:", error);
