@@ -70,6 +70,24 @@ export async function ensureMatricNumber(
             `Assalamu alaikum ${profile.user.firstName},\n\nCongratulations! Your admission has been approved.${attachments ? " Your admission letter is attached to this email." : ""}\n\nYour student ID number is: ${matric}\n\nTo log in, open ${link}/login.html and enter this ID number with the password you chose when registering (use "Forgot password" if you need a new one). Please keep the ID safe.\n\nMAKNAZUL IRFAN ACADEMY`,
             attachments
           );
+
+          // Copy for the administrators: the same letter, so they keep a record.
+          try {
+            const admins = await prisma.user.findMany({ where: { role: "ADMIN", isActive: true }, select: { email: true } });
+            const extra = String(process.env.ADMIN_COPY_EMAIL || "").split(",").map((e) => e.trim()).filter(Boolean);
+            const targets = Array.from(new Set([...admins.map((a) => a.email), ...extra].filter((e) => e.toLowerCase() !== profile.user.email.toLowerCase())));
+            const who = `${profile.user.firstName} (${matric})`;
+            for (const to of targets) {
+              await sendMail(
+                to,
+                `Admission approved: ${who}`,
+                `Admin copy.\n\nAn admission has been approved.\nStudent: ${profile.user.firstName}\nEmail: ${profile.user.email}\nStudent ID: ${matric}\n\n${attachments ? "The admission letter sent to the applicant is attached." : "The admission letter could not be attached; download it from the admin portal."}\n\nMAKNAZUL IRFAN ACADEMY`,
+                attachments
+              );
+            }
+          } catch (e) {
+            console.error("admin copy of admission letter failed:", e);
+          }
         })().catch((e) => console.error("matric email failed:", e));
       }
     }
