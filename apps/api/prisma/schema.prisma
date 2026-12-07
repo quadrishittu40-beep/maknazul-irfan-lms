@@ -1280,3 +1280,27 @@ model CourseRequest {
   @@index([courseId])
   @@index([status])
 }
+
+
+/* Remembers when background jobs (backup e-mail, fee reminders) last ran */
+model SystemTask {
+  key String @id
+
+  lastRunAt DateTime
+
+  detail String?
+}
+
+
+/* One row per fee reminder sent, so nobody is reminded too often */
+model FeeReminderLog {
+  id String @id @default(cuid())
+
+  studentId String
+
+  period String
+
+  sentAt DateTime @default(now())
+
+  @@index([studentId, period])
+}
