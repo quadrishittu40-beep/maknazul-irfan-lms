@@ -1,4 +1,4 @@
-import { Router } from "express";
+import express, { Router } from "express";
 import crypto from "crypto";
 import { success, failure } from "../utils/http";
 import { requireAuth } from "../middleware/auth";
@@ -7,6 +7,7 @@ import { buildBackup, emailBackup, lastRun } from "../services/backup.service";
 import { previewReminders, sendReminders } from "../services/feereminder.service";
 import { runDailyJobs } from "../services/scheduler.service";
 import { mailConfigured } from "../services/mail.service";
+import { previewRestore, applyRestore } from "../services/restore.service";
 
 const router = Router();
 
@@ -81,6 +82,27 @@ router.get("/reminders/preview", async (_req, res) => {
 router.post("/reminders/send", async (_req, res) => {
   const out = await sendReminders();
   return success(res, out);
+});
+
+/* Restore: adds records that are missing from a backup file. Never deletes or changes existing records. */
+const rawFile = express.raw({ type: () => true, limit: "60mb" });
+
+router.post("/restore/preview", rawFile, async (req, res) => {
+  try {
+    return success(res, await previewRestore(req.body as Buffer));
+  } catch (e: any) {
+    return failure(res, e?.message || "Unable to read the backup file.", 400);
+  }
+});
+
+router.post("/restore/apply", rawFile, async (req, res) => {
+  try {
+    if (String(req.query.confirm || "") !== "RESTORE") return failure(res, "Confirmation missing.", 400);
+    return success(res, await applyRestore(req.body as Buffer));
+  } catch (e: any) {
+    console.error("restore apply error:", e);
+    return failure(res, "The restore failed and nothing was changed. " + String(e?.message || "").slice(0, 200), 500);
+  }
 });
 
 export default router;
