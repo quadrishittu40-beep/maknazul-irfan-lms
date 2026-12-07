@@ -1852,6 +1852,16 @@
           <button type="button" id="bkEmailBtn" style="background:#fff;color:#064e3b;border:1px solid #064e3b;font-weight:bold;padding:9px 14px;border-radius:7px;font-size:13px;cursor:pointer">E-mail me a backup now</button>
         </div>
         <div id="bkOut" style="margin-top:10px;font-size:13px;line-height:1.5;color:#334"></div>
+        <div style="margin-top:14px;padding-top:12px;border-top:1px solid #e3e9e5">
+          <b style="font-size:14px">Restore from a backup</b>
+          <p style="margin:6px 0 8px;font-size:12.5px;color:#5b6b64">Use this only if records were lost. It adds back records that are missing. It never deletes or changes what is already there. Choose a backup file, check it, then restore.</p>
+          <input type="file" id="rsFile" accept=".gz,.json,application/gzip" style="font-size:13px;max-width:100%">
+          <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">
+            <button type="button" id="rsCheckBtn" style="background:#fff;color:#064e3b;border:1px solid #064e3b;font-weight:bold;padding:9px 14px;border-radius:7px;font-size:13px;cursor:pointer">Check file</button>
+            <button type="button" id="rsApplyBtn" disabled style="background:#8a1c1c;color:#fff;border:0;font-weight:bold;padding:9px 14px;border-radius:7px;font-size:13px;cursor:pointer;opacity:.5">Restore missing records</button>
+          </div>
+          <div id="rsOut" style="margin-top:10px;font-size:13px;line-height:1.5"></div>
+        </div>
       </div>
       <script>
       (function(){
@@ -1864,6 +1874,38 @@
         document.getElementById("bkEmailBtn").onclick=function(){
           out.textContent="Creating backup...";
           fetch("/api/ops/backup/email",{method:"POST",credentials:"include"}).then(function(r){return r.json();}).then(function(j){out.textContent=j.message||"Done.";}).catch(function(){out.textContent="Could not send the backup.";});
+        };
+      })();
+      </script>
+
+      <script>
+      (function(){
+        var f=document.getElementById("rsFile"),out=document.getElementById("rsOut"),chk=document.getElementById("rsCheckBtn"),app=document.getElementById("rsApplyBtn"),buf=null;
+        function esc(t){return String(t).replace(/[&<>]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;"}[c];});}
+        function lock(){app.disabled=true;app.style.opacity=".5";}
+        function post(path,body){return fetch("/api/ops"+path,{method:"POST",credentials:"include",headers:{"Content-Type":"application/octet-stream"},body:body}).then(function(r){return r.json().catch(function(){return {};}).then(function(j){if(!r.ok||j.success===false)throw new Error(j.message||"Request failed");return j.data||j;});});}
+        f.onchange=function(){buf=null;lock();out.textContent="";};
+        chk.onclick=function(){
+          if(!f.files||!f.files[0]){out.textContent="Choose a backup file first.";return;}
+          out.textContent="Reading file...";lock();
+          f.files[0].arrayBuffer().then(function(b){buf=b;return post("/restore/preview",b);}).then(function(d){
+            var h="Backup made: <b>"+esc(d.createdAt?new Date(d.createdAt).toLocaleString():"unknown")+"</b><br>Missing records that can be restored: <b>"+d.totalMissing+"</b>";
+            var rows=d.rows.filter(function(r){return r.missing===null||r.missing>0;});
+            if(rows.length)h+="<br><span style='color:#5b6b64'>"+rows.map(function(r){return esc(r.table)+": "+(r.missing===null?"checked on restore":r.missing);}).join(" &bull; ")+"</span>";
+            if(!d.totalMissing&&!rows.length)h+="<br>Nothing is missing. No restore needed.";
+            out.innerHTML=h;
+            if(d.totalMissing||rows.length){app.disabled=false;app.style.opacity="1";}
+          }).catch(function(e){out.textContent=e.message;});
+        };
+        app.onclick=function(){
+          if(!buf)return;
+          var t=prompt("This adds the missing records back. Type RESTORE to continue.");
+          if(t!=="RESTORE")return;
+          out.textContent="Restoring... please wait, do not close this page.";lock();
+          post("/restore/apply?confirm=RESTORE",buf).then(function(d){
+            out.innerHTML="Done. <b>"+d.total+"</b> record"+(d.total===1?"":"s")+" restored."+(d.total?"<br><span style='color:#5b6b64'>"+Object.keys(d.added).map(function(k){return esc(k)+": "+d.added[k];}).join(" &bull; ")+"</span>":"");
+            buf=null;
+          }).catch(function(e){out.textContent=e.message;});
         };
       })();
       </script>
