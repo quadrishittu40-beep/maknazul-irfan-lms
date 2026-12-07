@@ -1379,6 +1379,36 @@
       </script>
 
 
+      <div class="card" style="margin:0 0 14px;padding:14px">
+        <h3 style="margin:0 0 6px;font-size:16px">Fee reminders</h3>
+        <p style="margin:0 0 10px;font-size:13px;color:#5b6b64">Students who have not paid this quarter's fee (and their parents) get an email and an in-app notice. Each student is reminded at most once a week. This also runs by itself every morning.</p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button type="button" id="remPreviewBtn" style="background:#fff;color:#064e3b;border:1px solid #064e3b;font-weight:bold;padding:9px 14px;border-radius:7px;font-size:13px;cursor:pointer">Who will be reminded?</button>
+          <button type="button" id="remSendBtn" style="background:#064e3b;color:#fff;border:0;font-weight:bold;padding:9px 14px;border-radius:7px;font-size:13px;cursor:pointer">Send reminders now</button>
+        </div>
+        <div id="remOut" style="margin-top:10px;font-size:13px;line-height:1.5"></div>
+      </div>
+      <script>
+      (function(){
+        var out=document.getElementById("remOut");
+        function esc(t){return String(t).replace(/[&<>]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;"}[c];});}
+        function call(path,method){return fetch("/api/ops"+path,{method:method||"GET",credentials:"include"}).then(function(r){return r.json().catch(function(){return {};}).then(function(j){if(!r.ok||j.success===false)throw new Error(j.message||"Request failed");return j.data||j;});});}
+        document.getElementById("remPreviewBtn").onclick=function(){
+          out.textContent="Checking...";
+          call("/reminders/preview").then(function(d){
+            out.innerHTML="<b>"+esc(d.label)+"</b><br>To be reminded now: <b>"+d.willRemind+"</b> &bull; Already paid: "+d.paid+" &bull; Reminded in the last 7 days: "+d.recentlyReminded+(d.tooNew?" &bull; New this week: "+d.tooNew:"")+(d.mailReady?"":"<br><span style='color:#b45309'>Email is not set up, so only in-app notices will go out.</span>")+(d.names&&d.names.length?"<br><span style='color:#5b6b64'>"+d.names.map(esc).join(", ")+(d.willRemind>d.names.length?" and more":"")+"</span>":"");
+          }).catch(function(e){out.textContent=e.message;});
+        };
+        document.getElementById("remSendBtn").onclick=function(){
+          if(!confirm("Send fee reminders now to everyone who owes and was not reminded this week?"))return;
+          out.textContent="Sending... this can take a minute.";
+          call("/reminders/send","POST").then(function(d){
+            out.innerHTML="Done. Reminded <b>"+d.reminded+"</b> student"+(d.reminded===1?"":"s")+" ("+d.emails+" email"+(d.emails===1?"":"s")+", "+d.notices+" in-app notice"+(d.notices===1?"":"s")+")."+(d.skippedBatch?"<br>"+d.skippedBatch+" more will be reminded in the next run.":"");
+          }).catch(function(e){out.textContent=e.message;});
+        };
+      })();
+      </script>
+
       <div id="paymentMessage" class="message"></div>
 
       <div class="card">
@@ -1813,6 +1843,30 @@
 
       </div>
 
+
+      <div class="card" style="margin:0 0 14px;padding:14px">
+        <h3 style="margin:0 0 6px;font-size:16px">Data backup</h3>
+        <p style="margin:0 0 10px;font-size:13px;color:#5b6b64">A copy of all school records (students, payments, results, courses). It is e-mailed to the admins every day, and you can download one any time. Keep backup files private.</p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <a href="/api/ops/backup/download" style="display:inline-block;background:#064e3b;color:#fff;text-decoration:none;font-weight:bold;padding:9px 14px;border-radius:7px;font-size:13px">Download backup</a>
+          <button type="button" id="bkEmailBtn" style="background:#fff;color:#064e3b;border:1px solid #064e3b;font-weight:bold;padding:9px 14px;border-radius:7px;font-size:13px;cursor:pointer">E-mail me a backup now</button>
+        </div>
+        <div id="bkOut" style="margin-top:10px;font-size:13px;line-height:1.5;color:#334"></div>
+      </div>
+      <script>
+      (function(){
+        var out=document.getElementById("bkOut");
+        function esc(t){return String(t).replace(/[&<>]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;"}[c];});}
+        fetch("/api/ops/backup/status",{credentials:"include"}).then(function(r){return r.json();}).then(function(j){
+          var d=j.data||{};var t=d.lastBackupEmail?new Date(d.lastBackupEmail.at).toLocaleString():"never";
+          out.innerHTML="Last e-mailed backup: <b>"+esc(t)+"</b>"+(d.cronConfigured?"":"<br><span style='color:#b45309'>Daily timer not set yet: add CRON_SECRET in Render and a free timer (see setup note), or backups only run while the site is awake.</span>");
+        }).catch(function(){});
+        document.getElementById("bkEmailBtn").onclick=function(){
+          out.textContent="Creating backup...";
+          fetch("/api/ops/backup/email",{method:"POST",credentials:"include"}).then(function(r){return r.json();}).then(function(j){out.textContent=j.message||"Done.";}).catch(function(){out.textContent="Could not send the backup.";});
+        };
+      })();
+      </script>
 
       <div id="avatarMount"></div>
 
