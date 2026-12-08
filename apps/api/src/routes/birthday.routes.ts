@@ -42,8 +42,24 @@ router.get("/me", async (req: any, res) => {
         }));
       }
     }
+    const wish = await prisma.notification.findFirst({
+      where: {
+        userId: req.user.id,
+        type: "SYSTEM",
+        createdAt: { gte: new Date(Date.now() - 36 * 3600000) },
+        OR: [
+          { title: { startsWith: "Congratulations" } },
+          { title: { startsWith: "Welcome back" } },
+          { title: { startsWith: "Happy vacation" } },
+          { title: { startsWith: "Examinations begin today" } }
+        ]
+      },
+      orderBy: { createdAt: "desc" },
+      select: { id: true, title: true, message: true }
+    });
     return success(res, {
       firstName: me.firstName,
+      wish,
       isBirthday: isBirthdayToday(dob),
       needsDob: !dob,
       today: lagosToday().key,

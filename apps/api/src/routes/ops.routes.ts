@@ -27,8 +27,8 @@ router.get("/cron", async (req, res) => {
   if (!secret || secret.length < 16 || !key || !sameKey(key, secret)) {
     return res.status(404).json({ success: false, message: "Not found" });
   }
-  const out = await runDailyJobs();
-  return res.json({ success: true, ran: out });
+  void runDailyJobs(); // runs in the background so the timer does not wait
+  return res.json({ success: true, started: true });
 });
 
 /* =========================================================
