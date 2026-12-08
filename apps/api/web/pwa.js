@@ -39,6 +39,17 @@
     }
   } catch (e) {}
 
+  // Birthday wishes (students, teachers, admins) on their dashboards.
+  try {
+    var bp = (location.pathname.split("/").pop() || "").toLowerCase();
+    if (/^(student|teacher|admin)\.html$/.test(bp) && !document.querySelector('script[src="/birthday.js"]')) {
+      var bs = document.createElement("script");
+      bs.src = "/birthday.js";
+      bs.defer = true;
+      document.head.appendChild(bs);
+    }
+  } catch (e) {}
+
   if ("serviceWorker" in navigator) {
     window.addEventListener("load", function () {
       navigator.serviceWorker.register("/sw.js").catch(function () {});
