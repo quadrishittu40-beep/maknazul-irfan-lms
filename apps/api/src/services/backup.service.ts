@@ -19,21 +19,28 @@ function replacer(this: any, key: string, value: any) {
   return value;
 }
 
-/* Reads every table and packs it into one compressed JSON file. */
-export async function buildBackup() {
+/* Big tables whose file contents are left out of the e-mailed copy (the Download button always has everything). */
+const HEAVY_TABLES = ["MaterialFile"];
+
+/* Reads every table and packs it into one compressed JSON file. light = leave out uploaded study files. */
+export async function buildBackup(light = false) {
   const models = Prisma.dmmf.datamodel.models.map((m) => m.name);
   const tables: Record<string, unknown[]> = {};
   const counts: Record<string, number> = {};
   for (const name of models) {
     const delegate = (prisma as any)[lowerFirst(name)];
     if (!delegate || typeof delegate.findMany !== "function") continue;
+    if (light && HEAVY_TABLES.includes(name)) {
+      counts[name] = await delegate.count();
+      continue;
+    }
     const rows = await delegate.findMany();
     tables[name] = rows;
     counts[name] = rows.length;
   }
   const createdAt = new Date();
   const json = JSON.stringify(
-    { app: "maknazul-irfan-lms", createdAt: createdAt.toISOString(), counts, tables },
+    { app: "maknazul-irfan-lms", createdAt: createdAt.toISOString(), counts, omitted: light ? HEAVY_TABLES : [], tables },
     replacer
   );
   const buffer = zlib.gzipSync(Buffer.from(json, "utf8"), { level: 9 });
@@ -67,7 +74,7 @@ async function backupRecipients(): Promise<string[]> {
 export async function emailBackup(): Promise<{ ok: boolean; message: string; sentTo: number; bytes: number }> {
   try {
     if (!mailConfigured()) return { ok: false, message: "E-mail is not set up on the server.", sentTo: 0, bytes: 0 };
-    const b = await buildBackup();
+    const b = await buildBackup(true);
     const to = await backupRecipients();
     if (!to.length) return { ok: false, message: "No admin e-mail address found.", sentTo: 0, bytes: b.buffer.length };
     const total = Object.values(b.counts).reduce((t, n) => t + n, 0);
@@ -80,7 +87,7 @@ export async function emailBackup(): Promise<{ ok: boolean; message: string; sen
       `Assalamu alaikum,\n\nThis is the database backup of MAKNAZUL IRFAN ACADEMY made on ${b.createdAt.toUTCString()}.\n` +
       `Records saved: ${total}\n${lines}\n\n` +
       (small
-        ? `The backup file is attached (${b.filename}). Keep it somewhere safe and do not share it: it contains student and account data.\n`
+        ? `The backup file is attached (${b.filename}). Keep it somewhere safe and do not share it: it contains student and account data. To save space, uploaded study files (PDFs and similar) are not inside this e-mailed copy. The Download backup button in the admin portal includes them.\n`
         : `The backup is too large to attach (${Math.round(b.buffer.length / 1024)} KB). Please log in as admin and download it from Profile > Data backup.\n`) +
       `\nMAKNAZUL IRFAN ACADEMY`;
     let sent = 0;
