@@ -1,11 +1,19 @@
 import { prisma } from "../config/prisma";
 
-/* Quarterly tuition: Primary / Junior Secondary / Senior Secondary */
+/* Quarterly tuition by level. Level names may be written either way:
+   Beginner (Ibtida'i)      = الابتدائي  (formerly "Primary")
+   Intermediate (I'dadi)    = الإعدادي   (formerly "Junior Secondary")
+   Advanced (Thanawi)       = الثانوي    (formerly "Senior Secondary") */
 export function feeForLevel(levelName?: string | null): number | null {
-  const n = String(levelName || "").toLowerCase();
-  if (n.includes("junior")) return Number(process.env.TERM_FEE_JUNIOR || 210000);
-  if (n.includes("senior")) return Number(process.env.TERM_FEE_SENIOR || 300000);
-  if (n.includes("primary")) return Number(process.env.TERM_FEE_PRIMARY || 150000);
+  const n = String(levelName || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f\u064b-\u065f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z\u0600-\u06ff]/g, "");
+  const has = (...keys: string[]) => keys.some((k) => n.includes(k));
+  if (has("junior", "intermediate", "idad", "اعداد", "إعداد")) return Number(process.env.TERM_FEE_JUNIOR || 210000);
+  if (has("senior", "advanced", "thanaw", "ثانو")) return Number(process.env.TERM_FEE_SENIOR || 300000);
+  if (has("primary", "beginner", "ibtid", "ابتد")) return Number(process.env.TERM_FEE_PRIMARY || 150000);
   return null;
 }
 
