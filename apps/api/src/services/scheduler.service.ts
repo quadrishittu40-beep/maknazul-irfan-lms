@@ -1,6 +1,7 @@
 import { emailBackup, lastRun, markTask } from "./backup.service";
 import { sendReminders } from "./feereminder.service";
 import { sendBirthdayEmails, lagosToday } from "./birthday.service";
+import { sendCalendarWishes, sendMilestoneWishes } from "./occasion.service";
 
 let running = false;
 
@@ -25,6 +26,13 @@ export async function runDailyJobs(): Promise<Record<string, unknown>> {
       await markTask("fee-reminders", `${res.reminded} students`);
       out.reminders = res;
     } else out.reminders = "not due";
+
+    // graduation / level-completion wishes (cheap scan, safe to run every time)
+    const ms = await sendMilestoneWishes();
+    out.milestones = ms;
+
+    // resumption, vacation and exam-start wishes, from 7 am Lagos time
+    if (lagosHour() >= 7) out.calendar = await sendCalendarWishes();
 
     // birthday wishes by e-mail, once per Lagos day, from 7 am
     const bd = await lastRun("birthday-mail");
