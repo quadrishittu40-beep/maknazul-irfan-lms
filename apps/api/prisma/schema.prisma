@@ -140,6 +140,8 @@ model User {
   childLinks ParentLink[] @relation("ChildOf")
 
   lastSeenAt DateTime?
+
+  dateOfBirth DateTime?
 }
 
 // ============================================================
