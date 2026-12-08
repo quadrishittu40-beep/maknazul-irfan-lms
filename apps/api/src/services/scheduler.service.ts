@@ -1,5 +1,6 @@
 import { emailBackup, lastRun, markTask } from "./backup.service";
 import { sendReminders } from "./feereminder.service";
+import { sendBirthdayEmails, lagosToday } from "./birthday.service";
 
 let running = false;
 
@@ -24,6 +25,15 @@ export async function runDailyJobs(): Promise<Record<string, unknown>> {
       await markTask("fee-reminders", `${res.reminded} students`);
       out.reminders = res;
     } else out.reminders = "not due";
+
+    // birthday wishes by e-mail, once per Lagos day, from 7 am
+    const bd = await lastRun("birthday-mail");
+    const today = lagosToday().key;
+    if (lagosHour() >= 7 && bd?.detail !== today) {
+      const res = await sendBirthdayEmails();
+      await markTask("birthday-mail", today);
+      out.birthdays = res;
+    } else out.birthdays = "not due";
   } catch (e) {
     console.error("runDailyJobs failed:", e);
     out.error = "failed";
