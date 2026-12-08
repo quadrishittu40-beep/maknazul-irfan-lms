@@ -25,20 +25,20 @@
 
   var BASE = "font-family:Arial,sans-serif;color:#fff;background:#064e3b;border:2px solid #d4af37;border-radius:14px;box-shadow:0 8px 28px rgba(0,0,0,.35);";
 
-  function modal(name, today) {
+  function modal(heading, text, seenKey, emoji, closeLabel) {
     var wrap = document.createElement("div");
     wrap.style.cssText = "position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:18px";
     wrap.innerHTML =
       '<div style="' + BASE + 'max-width:380px;width:100%;padding:26px 22px;text-align:center">' +
-      '<div style="font-size:46px;line-height:1">&#127881;</div>' +
-      '<h2 style="margin:10px 0 6px;font-size:23px;color:#e8c65a">Happy Birthday, ' + esc(name) + '!</h2>' +
-      '<p style="margin:0 0 10px;font-size:15px;line-height:1.55">Barakallahu feek! May Allah grant you a long life filled with barakah, good health, beneficial knowledge and righteous deeds.</p>' +
+      '<div style="font-size:46px;line-height:1">' + emoji + '</div>' +
+      '<h2 style="margin:10px 0 6px;font-size:22px;color:#e8c65a">' + esc(heading) + '</h2>' +
+      '<p style="margin:0 0 10px;font-size:15px;line-height:1.55">' + esc(text) + '</p>' +
       '<p style="margin:0 0 16px;font-size:13px;color:#d8efe4">With warm wishes from everyone at MAKNAZUL IRFAN ACADEMY.</p>' +
-      '<button type="button" id="bdayClose" style="background:#d4af37;color:#12261e;border:0;border-radius:30px;padding:11px 28px;font-weight:bold;font-size:15px;cursor:pointer">Aameen, jazakallahu khayran</button>' +
+      '<button type="button" id="bdayClose" style="background:#d4af37;color:#12261e;border:0;border-radius:30px;padding:11px 28px;font-weight:bold;font-size:15px;cursor:pointer">' + esc(closeLabel || "Aameen, jazakallahu khayran") + '</button>' +
       '</div>';
     document.body.appendChild(wrap);
     wrap.querySelector("#bdayClose").onclick = function () {
-      put("bday_seen_" + today, "1");
+      put(seenKey, "1");
       wrap.remove();
     };
   }
@@ -104,7 +104,13 @@
 
   function run() {
     api("/me").then(function (d) {
-      if (d.isBirthday && !get("bday_seen_" + d.today)) modal(d.firstName, d.today);
+      if (d.isBirthday && !get("bday_seen_" + d.today)) {
+        modal("Happy Birthday, " + d.firstName + "!", "Barakallahu feek! May Allah grant you a long life filled with barakah, good health, beneficial knowledge and righteous deeds.", "bday_seen_" + d.today, "&#127881;");
+      } else if (d.wish && !get("wish_seen_" + d.wish.id)) {
+        var t = d.wish.title || "";
+        var emoji = /^Congrat/.test(t) ? "&#127891;" : /^Examin/.test(t) ? "&#128214;" : /vacation/i.test(t) ? "&#127796;" : "&#127775;";
+        modal(t, d.wish.message, "wish_seen_" + d.wish.id, emoji, "Aameen");
+      }
       if (d.celebrants && d.celebrants.length) celebrantsCard(d.celebrants, d.today);
       else if (d.needsDob) dobCard();
     }).catch(function () {});
