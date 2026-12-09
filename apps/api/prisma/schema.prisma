@@ -16,6 +16,7 @@ enum Role {
   TEACHER
   STUDENT
   PARENT
+  BURSAR
 }
 
 enum StudentStatus {
