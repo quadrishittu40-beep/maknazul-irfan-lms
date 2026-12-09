@@ -13,7 +13,7 @@ const router = Router();
 
 /** Short, readable code: role letters + 5 digits, e.g. ADM-48217 (admin) or TCH-30915 (teacher). */
 function makeCode(role: string): string {
-  const prefix = role === "ADMIN" ? "ADM" : "TCH";
+  const prefix = role === "ADMIN" ? "ADM" : role === "BURSAR" ? "BUR" : "TCH";
   return `${prefix}-${String(crypto.randomInt(0, 100000)).padStart(5, "0")}`;
 }
 
@@ -50,11 +50,11 @@ router.post("/login", loginLimiter, async (req, res, next) => {
     if (locked(email)) return failure(res, "Too many wrong codes. Please wait 15 minutes and try again.", 429);
 
     const user = await prisma.user.findUnique({ where: { email } });
-    if (user && /^\d{5}$/.test(code)) code = (user.role === "ADMIN" ? "ADM" : "TCH") + code;
+    if (user && /^\d{5}$/.test(code)) code = (user.role === "ADMIN" ? "ADM" : user.role === "BURSAR" ? "BUR" : "TCH") + code;
     const ok =
       user &&
       user.isActive &&
-      (user.role === "ADMIN" || user.role === "TEACHER") &&
+      (user.role === "ADMIN" || user.role === "TEACHER" || (user.role as string) === "BURSAR") &&
       (user as any).accessCodeHash &&
       (await verifyPassword((user as any).accessCodeHash, code).catch(() => false));
 
@@ -85,8 +85,8 @@ router.post("/generate", requireAuth, requireRole("ADMIN"), async (req, res, nex
       : null;
 
     if (!user) return failure(res, "Staff member not found.", 404);
-    if (user.role !== "ADMIN" && user.role !== "TEACHER") {
-      return failure(res, "Access codes are only for teachers and admins.", 400);
+    if (user.role !== "ADMIN" && user.role !== "TEACHER" && (user.role as string) !== "BURSAR") {
+      return failure(res, "Access codes are only for teachers, bursars and admins.", 400);
     }
 
     const code = makeCode(user.role);
