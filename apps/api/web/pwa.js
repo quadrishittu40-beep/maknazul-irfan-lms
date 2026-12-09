@@ -50,6 +50,17 @@
     }
   } catch (e) {}
 
+  // Students and teachers can edit their own details on the My Profile page.
+  try {
+    var ep = (location.pathname.split("/").pop() || "").toLowerCase();
+    if (/^(student|teacher)\.html$/.test(ep) && !document.querySelector('script[src="/profile-edit.js"]')) {
+      var es = document.createElement("script");
+      es.src = "/profile-edit.js";
+      es.defer = true;
+      document.head.appendChild(es);
+    }
+  } catch (e) {}
+
   if ("serviceWorker" in navigator) {
     window.addEventListener("load", function () {
       navigator.serviceWorker.register("/sw.js").catch(function () {});
