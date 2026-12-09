@@ -2,6 +2,7 @@ import { emailBackup, lastRun, markTask } from "./backup.service";
 import { sendReminders } from "./feereminder.service";
 import { sendBirthdayEmails, lagosToday } from "./birthday.service";
 import { sendCalendarWishes, sendMilestoneWishes } from "./occasion.service";
+import { sendBursarWeekly } from "./bursar.service";
 
 let running = false;
 
@@ -26,6 +27,9 @@ export async function runDailyJobs(): Promise<Record<string, unknown>> {
       await markTask("fee-reminders", `${res.reminded} students`);
       out.reminders = res;
     } else out.reminders = "not due";
+
+    // weekly finance report to the bursar (Mondays from 8 am Lagos)
+    out.bursar = await sendBursarWeekly();
 
     // graduation / level-completion wishes (cheap scan, safe to run every time)
     const ms = await sendMilestoneWishes();
