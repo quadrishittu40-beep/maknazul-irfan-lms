@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<script src="/theme.js"></script>
+<link rel="manifest" href="/manifest.json">
+<meta name="theme-color" content="#064e3b">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Maknazul Irfan">
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+<link rel="icon" type="image/png" href="/assets/icon-192.png">
+<script src="/pwa.js" defer></script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Bursar | MAKNAZUL IRFAN</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: Arial, sans-serif; background: #f5f8f6; color: #17251e; min-height: 100vh; padding-bottom: 90px; }
+  header { background: #064e3b; color: #fff; padding: 14px 4%; display: flex; align-items: center; justify-content: space-between; gap: 10px; position: sticky; top: 0; z-index: 20; }
+  header h1 { font-size: 17px; line-height: 1.2; }
+  header small { display: block; font-size: 12px; color: #d8efe4; font-weight: normal; }
+  header button { background: transparent; color: #fff; border: 1px solid #d4af37; border-radius: 20px; padding: 8px 14px; font-size: 13px; cursor: pointer; }
+  main { max-width: 1000px; margin: 0 auto; padding: 16px 4%; }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 14px; }
+  select, input[type=text], input[type=date], input[type=search] { padding: 10px; border: 1px solid #cfd8d3; border-radius: 8px; font-size: 14px; background: #fff; color: #17251e; max-width: 100%; }
+  .btn { display: inline-block; background: #064e3b; color: #fff; text-decoration: none; border: 0; border-radius: 8px; padding: 10px 14px; font-weight: bold; font-size: 13px; cursor: pointer; }
+  .btn.alt { background: #fff; color: #064e3b; border: 1px solid #064e3b; }
+  .cards { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-bottom: 14px; }
+  @media (min-width: 720px) { .cards { grid-template-columns: repeat(4, 1fr); } }
+  .stat { background: #fff; border-radius: 12px; padding: 14px; box-shadow: 0 3px 12px rgba(0,0,0,.05); }
+  .stat span { display: block; font-size: 12px; color: #5b6b64; margin-bottom: 4px; }
+  .stat b { font-size: 19px; color: #064e3b; word-break: break-word; }
+  .stat.warn b { color: #b45309; }
+  .panel { background: #fff; border-radius: 12px; padding: 14px; box-shadow: 0 3px 12px rgba(0,0,0,.05); margin-bottom: 14px; }
+  .panel h2 { font-size: 16px; color: #064e3b; margin-bottom: 8px; }
+  .two { display: grid; gap: 14px; }
+  @media (min-width: 720px) { .two { grid-template-columns: 1fr 1fr; } }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { text-align: left; color: #5b6b64; font-weight: bold; padding: 6px 4px; border-bottom: 1px solid #e3e9e5; }
+  td { padding: 8px 4px; border-bottom: 1px solid #eef2ef; vertical-align: top; }
+  td.num, th.num { text-align: right; white-space: nowrap; }
+  .tabs { display: flex; gap: 6px; margin-bottom: 12px; }
+  .tab { flex: 1; text-align: center; padding: 10px; border-radius: 8px; background: #e3ede8; color: #064e3b; font-weight: bold; font-size: 14px; cursor: pointer; border: 0; }
+  .tab.on { background: #064e3b; color: #fff; }
+  .txn { border-bottom: 1px solid #eef2ef; padding: 10px 0; display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; font-size: 13px; }
+  .txn:last-child { border-bottom: 0; }
+  .txn .who { font-weight: bold; }
+  .txn .amt { font-weight: bold; text-align: right; white-space: nowrap; }
+  .txn .sub { color: #5b6b64; font-size: 12px; word-break: break-word; }
+  .pill { display: inline-block; font-size: 11px; font-weight: bold; border-radius: 10px; padding: 2px 8px; }
+  .PAID { background: #d1fae5; color: #065f46; }
+  .PENDING { background: #fef3c7; color: #92400e; }
+  .FAILED, .CANCELLED { background: #fee2e2; color: #991b1b; }
+  .REFUNDED { background: #e0e7ff; color: #3730a3; }
+  .pager { display: flex; justify-content: space-between; align-items: center; margin-top: 10px; font-size: 13px; }
+  .msg { font-size: 13px; margin: 6px 0; min-height: 18px; }
+  .empty { color: #5b6b64; font-size: 14px; padding: 12px 0; }
+  a.rcpt { color: #064e3b; font-weight: bold; text-decoration: underline; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Bursar<small id="who">MAKNAZUL IRFAN ACADEMY</small></h1>
+  <button type="button" id="logoutBtn">Log out</button>
+</header>
+<main>
+  <div class="bar">
+    <select id="period" aria-label="Period"></select>
+    <span id="customBox" hidden>
+      <input type="date" id="from" aria-label="From"> <input type="date" id="to" aria-label="To">
+    </span>
+    <a class="btn" id="pdfBtn" href="#" target="_blank">Finance report (PDF)</a>
+    <a class="btn alt" id="csvBtn" href="#">Download spreadsheet</a>
+    <button class="btn alt" type="button" id="mailBtn">Email me this report</button>
+  </div>
+  <div class="msg" id="msg"></div>
+
+  <div class="cards" id="cards"></div>
+
+  <div class="two">
+    <div class="panel"><h2>Money received, by type</h2><div id="byType"></div></div>
+    <div class="panel"><h2>Money received, by method</h2><div id="byMethod"></div></div>
+  </div>
+
+  <div class="tabs">
+    <button type="button" class="tab on" id="tabTx">Transactions</button>
+    <button type="button" class="tab" id="tabOwe">Who owes</button>
+  </div>
+
+  <div class="panel" id="txPanel">
+    <div class="bar" style="margin-bottom:6px">
+      <select id="fType"><option value="">All types</option><option>Quarterly fee</option><option>Admission fee</option><option>Admission fee (sign-up)</option><option>Course payment</option><option>Exam fee</option></select>
+      <select id="fStatus"><option value="">All statuses</option><option value="PAID">Paid</option><option value="PENDING">Pending</option><option value="FAILED">Failed</option><option value="CANCELLED">Cancelled</option><option value="REFUNDED">Refunded</option></select>
+      <input type="search" id="fQ" placeholder="Search name, ID or reference">
+    </div>
+    <div id="txList"><div class="empty">Loading...</div></div>
+    <div class="pager" id="pager" hidden>
+      <button type="button" class="btn alt" id="prev">Previous</button>
+      <span id="pageInfo"></span>
+      <button type="button" class="btn alt" id="next">Next</button>
+    </div>
+  </div>
+
+  <div class="panel" id="owePanel" hidden>
+    <h2 id="oweTitle">Students who owe</h2>
+    <div id="oweList"><div class="empty">Loading...</div></div>
+  </div>
+</main>
+
+<script>
+(function () {
+  "use strict";
+  var API = "/api/bursar";
+  var page = 1;
+  var timer = null;
+  var $ = function (id) { return document.getElementById(id); };
+  function esc(t) { return String(t == null ? "" : t).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+  function naira(n) { return "₦" + Math.round(Number(n) || 0).toLocaleString("en-NG"); }
+  function note(t, bad) { var m = $("msg"); m.textContent = t || ""; m.style.color = bad ? "#b91c1c" : "#047857"; }
+
+  function get(path) {
+    return fetch(API + path, { credentials: "include" }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) {
+        if (r.status === 401) { location.href = "staff-login.html"; throw new Error("Please log in."); }
+        if (!r.ok || j.success === false) throw new Error(j.message || "Request failed");
+        return j.data || j;
+      });
+    });
+  }
+
+  /* ---- period choices: last 8 quarters + custom ---- */
+  (function () {
+    var d = new Date(Date.now() + 3600000), y = d.getUTCFullYear(), q = Math.floor(d.getUTCMonth() / 3) + 1, sel = $("period");
+    for (var k = 0; k < 8; k++) {
+      var o = document.createElement("option");
+      o.value = y + "-Q" + q;
+      o.textContent = "Quarter " + q + ", " + y;
+      sel.appendChild(o);
+      q--; if (q < 1) { q = 4; y--; }
+    }
+    var c = document.createElement("option");
+    c.value = "custom"; c.textContent = "Choose dates...";
+    sel.appendChild(c);
+  })();
+
+  function query() {
+    var p = $("period").value;
+    if (p === "custom") {
+      var f = $("from").value, t = $("to").value;
+      if (f && t) return "from=" + encodeURIComponent(f) + "&to=" + encodeURIComponent(t);
+      return "period=" + encodeURIComponent($("period").options[0].value);
+    }
+    return "period=" + encodeURIComponent(p);
+  }
+  function filters() {
+    return "&type=" + encodeURIComponent($("fType").value) + "&status=" + encodeURIComponent($("fStatus").value) + "&q=" + encodeURIComponent($("fQ").value.trim());
+  }
+  function setLinks() {
+    $("pdfBtn").href = "/api/pdf/finance-report?" + (query().indexOf("period=") === 0 ? query() : "period=" + encodeURIComponent($("period").options[0].value));
+    $("csvBtn").href = API + "/transactions.csv?" + query() + filters();
+  }
+
+  function renderSummary(s) {
+    var cards = [
+      ["Money received", naira(s.collected), s.paidCount + " payments"],
+      ["Waiting (pending)", naira(s.pending), s.pendingCount + " payments"]
+    ];
+    var html = "";
+    cards.forEach(function (c, i) { html += '<div class="stat' + (i === 1 ? " warn" : "") + '"><span>' + esc(c[0]) + '</span><b>' + esc(c[1]) + '</b><span style="margin:4px 0 0">' + esc(c[2]) + '</span></div>'; });
+    if (s.tuition) {
+      html += '<div class="stat"><span>Quarterly fees expected</span><b>' + naira(s.tuition.expected) + '</b><span style="margin:4px 0 0">' + s.tuition.paidCount + ' paid</span></div>';
+      html += '<div class="stat warn"><span>Quarterly fees still owed</span><b>' + naira(s.tuition.outstanding) + '</b><span style="margin:4px 0 0">' + s.tuition.owingCount + ' students</span></div>';
+    } else {
+      html += '<div class="stat"><span>Transactions</span><b>' + s.transactions + '</b></div>';
+      html += '<div class="stat"><span>Failed / cancelled</span><b>' + s.failedCount + '</b></div>';
+    }
+    $("cards").innerHTML = html;
+    function table(list) {
+      if (!list.length) return '<div class="empty">No payments in this period.</div>';
+      return '<table><tr><th>Name</th><th class="num">Count</th><th class="num">Amount</th></tr>' +
+        list.map(function (r) { return '<tr><td>' + esc(r.name) + '</td><td class="num">' + r.count + '</td><td class="num">' + naira(r.amount) + '</td></tr>'; }).join("") + '</table>';
+    }
+    $("byType").innerHTML = table(s.byType);
+    $("byMethod").innerHTML = table(s.byMethod);
+  }
+
+  function renderTx(d) {
+    var box = $("txList");
+    if (!d.rows.length) { box.innerHTML = '<div class="empty">No transactions match.</div>'; $("pager").hidden = true; return; }
+    box.innerHTML = d.rows.map(function (r) {
+      var when = new Date(r.date).toLocaleString("en-GB", { timeZone: "Africa/Lagos", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+      return '<div class="txn"><div class="who">' + esc(r.payer) + (r.payerId ? ' <span style="font-weight:normal;color:#5b6b64">(' + esc(r.payerId) + ')</span>' : "") + '</div>' +
+        '<div class="amt">' + naira(r.amount) + '</div>' +
+        '<div class="sub">' + esc(r.type) + (r.detail ? " - " + esc(r.detail) : "") + '<br>' + esc(r.method) + " - " + esc(when) + '<br>Ref: ' + esc(r.reference) + '</div>' +
+        '<div style="text-align:right"><span class="pill ' + esc(r.status) + '">' + esc(r.status) + '</span>' +
+        (r.receiptUrl ? '<br><a class="rcpt" target="_blank" href="' + esc(r.receiptUrl) + '">Receipt</a>' : "") + '</div></div>';
+    }).join("");
+    $("pager").hidden = d.pages <= 1;
+    $("pageInfo").textContent = "Page " + d.page + " of " + d.pages + " (" + d.total + ")";
+    $("prev").disabled = d.page <= 1;
+    $("next").disabled = d.page >= d.pages;
+  }
+
+  function loadTx() {
+    $("txList").innerHTML = '<div class="empty">Loading...</div>';
+    setLinks();
+    get("/transactions?" + query() + filters() + "&page=" + page).then(renderTx).catch(function (e) { $("txList").innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; });
+  }
+  function loadSummary() {
+    get("/summary?" + query()).then(renderSummary).catch(function (e) { note(e.message, true); });
+  }
+  function loadOwe() {
+    var p = $("period").value === "custom" ? $("period").options[0].value : $("period").value;
+    $("oweList").innerHTML = '<div class="empty">Loading...</div>';
+    get("/owing?period=" + encodeURIComponent(p)).then(function (d) {
+      $("oweTitle").textContent = "Students who owe: " + d.label;
+      if (!d.owing.length) { $("oweList").innerHTML = '<div class="empty">Everyone has paid for this quarter. Alhamdulillah.</div>'; return; }
+      $("oweList").innerHTML = '<div class="msg" style="color:#334">' + d.owingCount + ' students owe ' + naira(d.outstanding) + '</div>' +
+        d.owing.map(function (o) {
+          return '<div class="txn"><div class="who">' + esc(o.name) + (o.id ? ' <span style="font-weight:normal;color:#5b6b64">(' + esc(o.id) + ')</span>' : "") + '</div><div class="amt">' + naira(o.amount) + '</div>' +
+            '<div class="sub">' + esc(o.level) + (o.phone ? " - " + esc(o.phone) : "") + (o.guardian ? '<br>Guardian: ' + esc(o.guardian) : "") + '</div><div></div></div>';
+        }).join("");
+    }).catch(function (e) { $("oweList").innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; });
+  }
+
+  function reloadAll() { page = 1; loadSummary(); loadTx(); if (!$("owePanel").hidden) loadOwe(); }
+
+  $("period").addEventListener("change", function () { $("customBox").hidden = this.value !== "custom"; if (this.value !== "custom") reloadAll(); });
+  $("from").addEventListener("change", function () { if ($("from").value && $("to").value) reloadAll(); });
+  $("to").addEventListener("change", function () { if ($("from").value && $("to").value) reloadAll(); });
+  ["fType", "fStatus"].forEach(function (id) { $(id).addEventListener("change", function () { page = 1; loadTx(); }); });
+  $("fQ").addEventListener("input", function () { clearTimeout(timer); timer = setTimeout(function () { page = 1; loadTx(); }, 400); });
+  $("prev").onclick = function () { if (page > 1) { page--; loadTx(); } };
+  $("next").onclick = function () { page++; loadTx(); };
+  $("tabTx").onclick = function () { $("tabTx").classList.add("on"); $("tabOwe").classList.remove("on"); $("txPanel").hidden = false; $("owePanel").hidden = true; };
+  $("tabOwe").onclick = function () { $("tabOwe").classList.add("on"); $("tabTx").classList.remove("on"); $("txPanel").hidden = true; $("owePanel").hidden = false; loadOwe(); };
+
+  $("mailBtn").onclick = function () {
+    var b = this; b.disabled = true; note("Sending...");
+    fetch(API + "/email-report?" + query(), { method: "POST", credentials: "include" }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) { note(j.message || (r.ok ? "Sent." : "Could not send."), !r.ok); });
+    }).catch(function () { note("Could not send.", true); }).then(function () { b.disabled = false; });
+  };
+  $("logoutBtn").onclick = function () {
+    fetch("/api/auth/logout", { method: "POST", credentials: "include" }).catch(function () {}).then(function () { location.href = "staff-login.html"; });
+  };
+
+  /* ---- start: only bursars and admins may stay ---- */
+  fetch("/api/auth/me", { credentials: "include" }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
+    var u = j && (j.data && (j.data.user || j.data) || j.user);
+    if (!u || (u.role !== "BURSAR" && u.role !== "ADMIN")) { location.href = "staff-login.html"; return; }
+    $("who").textContent = (u.firstName || "") + " " + (u.lastName || "") + (u.role === "ADMIN" ? " (admin view)" : "");
+    setLinks();
+    reloadAll();
+  }).catch(function () { location.href = "staff-login.html"; });
+})();
+</script>
+</body>
+</html>

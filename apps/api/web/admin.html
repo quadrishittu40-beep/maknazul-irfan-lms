@@ -1033,6 +1033,7 @@
             <select id="staffRole">
               <option value="TEACHER">Teacher</option>
               <option value="ADMIN">Admin</option>
+              <option value="BURSAR">Bursar (finance reports)</option>
             </select>
           </div>
 
@@ -1367,6 +1368,7 @@
       </div>
       <div style="margin:0 0 14px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
         <select id="finQuarter" style="padding:9px;border-radius:7px;border:1px solid #cfd8d3;font-size:13px"></select>
+        <a href="bursar.html" style="display:inline-block;background:#fff;color:#064e3b;border:1px solid #064e3b;text-decoration:none;font-weight:bold;padding:9px 14px;border-radius:7px;font-size:13px">Open Bursar view</a>
         <a id="finLink" href="#" target="_blank" style="display:inline-block;background:#064e3b;color:#fff;text-decoration:none;font-weight:bold;padding:9px 14px;border-radius:7px;font-size:13px">Finance Report (PDF)</a>
       </div>
       <script>
@@ -2446,7 +2448,11 @@
     const list = document.getElementById("staffList");
     try {
       const data = await api("/admin/staff");
-      const staff = (data && (data.staff || (data.data && data.data.staff))) || [];
+      let staff = (data && (data.staff || (data.data && data.data.staff))) || [];
+      try {
+        const b = await api("/bursar/accounts");
+        staff = staff.concat((b && (b.staff || (b.data && b.data.staff))) || []);
+      } catch (e) { /* bursar list is optional */ }
       list.textContent = "";
       if (!staff.length) {
         list.textContent = "No staff accounts yet.";
@@ -2498,14 +2504,15 @@
     const submit = document.getElementById("staffSubmit");
     submit.disabled = true;
     try {
-      await api("/admin/staff", {
+      const roleChoice = document.getElementById("staffRole").value;
+      await api(roleChoice === "BURSAR" ? "/bursar/accounts" : "/admin/staff", {
         method: "POST",
         body: JSON.stringify({
           firstName: document.getElementById("staffFirst").value.trim(),
           lastName: document.getElementById("staffLast").value.trim(),
           email: document.getElementById("staffEmail").value.trim(),
           password: document.getElementById("staffPassword").value,
-          role: document.getElementById("staffRole").value,
+          role: roleChoice,
           specialization: document.getElementById("staffSpec").value.trim() || undefined
         })
       });
