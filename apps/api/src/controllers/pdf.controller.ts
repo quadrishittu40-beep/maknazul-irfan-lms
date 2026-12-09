@@ -829,7 +829,7 @@ export async function receiptPdf(req: AuthenticatedRequest, res: Response) {
       }
     });
     if (!payment) return failure(res, "Payment not found.", 404);
-    if (me.role !== "ADMIN" && payment.student.user.id !== me.id) {
+    if (!["ADMIN", "BURSAR"].includes(me.role) && payment.student.user.id !== me.id) {
       return failure(res, "Access denied.", 403);
     }
     if (payment.status !== "PAID") {
@@ -860,7 +860,7 @@ export async function admissionReceiptPdf(req: AuthenticatedRequest, res: Respon
       include: { student: { include: { user: { select: { id: true, firstName: true, lastName: true, email: true } } } } }
     });
     if (!fee) return failure(res, "Payment not found.", 404);
-    if (me.role !== "ADMIN" && fee.student.user.id !== me.id) return failure(res, "Access denied.", 403);
+    if (!["ADMIN", "BURSAR"].includes(me.role) && fee.student.user.id !== me.id) return failure(res, "Access denied.", 403);
     if (fee.status !== "PAID") return failure(res, "A receipt is only available for paid fees.", 400);
     const u = fee.student.user;
     renderReceipt(res, {
@@ -903,7 +903,7 @@ export async function receiptByReferencePdf(req: AuthenticatedRequest, res: Resp
       }
     });
     if (exam) {
-      if (!me || (me.role !== "ADMIN" && exam.student.user.id !== me.id)) return failure(res, "Access denied.", 403);
+      if (!me || (!["ADMIN", "BURSAR"].includes(me.role) && exam.student.user.id !== me.id)) return failure(res, "Access denied.", 403);
       if (exam.status !== "PAID") return failure(res, "A receipt is only available for paid fees.", 400);
       const u = exam.student.user;
       return renderReceipt(res, {
@@ -932,7 +932,7 @@ export async function termFeeReceiptPdf(req: AuthenticatedRequest, res: Response
       include: { student: { include: { user: { select: { id: true, firstName: true, lastName: true, email: true } } } } }
     });
     if (!fee) return failure(res, "Payment not found.", 404);
-    if (me.role !== "ADMIN" && fee.student.user.id !== me.id) return failure(res, "Access denied.", 403);
+    if (!["ADMIN", "BURSAR"].includes(me.role) && fee.student.user.id !== me.id) return failure(res, "Access denied.", 403);
     if (fee.status !== "PAID") return failure(res, "A receipt is only available for paid fees.", 400);
     const u = fee.student.user;
     const m = /^(\d{4})-Q([1-4])$/.exec(fee.period);
@@ -1676,7 +1676,7 @@ export async function admissionLetterPdf(req: AuthenticatedRequest, res: Respons
     doc.lineWidth(1).strokeColor("#222222").moveTo(26, footerY + 76).lineTo(272, footerY + 76).stroke();
     drawStamp(doc, 340, footerY + 84, 46);
     doc.font("Serif-Bold").fontSize(10.5).fillColor("#111111")
-      .text("Ustadh Abdul Qadir Hibatullah Shittu", 26, footerY + 81, { width: 262, lineBreak: false });
+      .text("Ustadh Abdul Qadir Adeshina Shittu", 26, footerY + 81, { width: 262, lineBreak: false });
     doc.font("Serif").fontSize(10).fillColor("#111111").text("Registrar", 26, footerY + 96, { width: 262, lineBreak: false });
     doc.font("Serif-Bold").fontSize(10).fillColor(GREEN).text("Maknazul ’Irfan Academy", 26, footerY + 109, { width: 262, lineBreak: false });
     drawQr(doc, `MAKNAZUL IRFAN ADMISSION|${ref}|${fullName}`, 448, footerY + 44, 62);
@@ -2241,7 +2241,7 @@ export async function registrationReceiptPdf(req: any, res: Response) {
 ========================================================= */
 export async function financeReportPdf(req: AuthenticatedRequest, res: Response) {
   try {
-    if (req.user!.role !== "ADMIN") return failure(res, "Access denied.", 403);
+    if (!["ADMIN", "BURSAR"].includes(req.user!.role)) return failure(res, "Access denied.", 403);
     const period = periodInfo(String(req.query.period || currentPeriod().period));
     const naira = (n: number) => "N" + Math.round(n).toLocaleString("en-NG");
 
