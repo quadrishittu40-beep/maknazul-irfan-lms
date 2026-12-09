@@ -41,6 +41,7 @@ import courseRequestRoutes from "./routes/course-request.routes";
 import termFeeRoutes, { termFeeGuard } from "./routes/term-fee.routes";
 import opsRoutes from "./routes/ops.routes";
 import birthdayRoutes from "./routes/birthday.routes";
+import profileRoutes from "./routes/profile.routes";
 import { startScheduler } from "./services/scheduler.service";
 import { requireAuth as examRequireAuth } from "./middleware/auth";
 
@@ -205,6 +206,7 @@ app.use("/api/course-admin", courseAdminRoutes);
 app.use("/api/teacher-tests", teacherTestsRoutes);
 app.use("/api/ops", opsRoutes);
 app.use("/api/birthday", birthdayRoutes);
+app.use("/api/profile", profileRoutes);
 
 /* Authentication */
 app.use(
