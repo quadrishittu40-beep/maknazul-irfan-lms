@@ -9,6 +9,8 @@ import {
 } from "../middleware/auth";
 import { ADMISSION_FEE_AMOUNT } from "../services/payment.service";
 import crypto from "crypto";
+import { NOEMAIL_DOMAIN } from "../services/mail.service";
+import { linkParentForChild } from "../services/parentauto.service";
 import {
   registerSchema
 } from "../validators/auth";
@@ -19,7 +21,17 @@ export async function register(
   next: NextFunction
 ) {
   try {
-    const parsed = registerSchema.safeParse(req.body);
+    /* A young applicant with no e-mail of their own: the e-mail typed on the form is the parent/guardian's. */
+    const noOwn = req.body?.noOwnEmail === true || req.body?.noOwnEmail === "true";
+    const guardianEmail = noOwn ? String(req.body?.email || "").trim().toLowerCase() : "";
+    if (noOwn && (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(guardianEmail) || guardianEmail.length > 150)) {
+      return failure(res, "Please enter a valid parent or guardian email.", 422);
+    }
+    if (noOwn && !String(req.body?.guardianName || "").trim()) {
+      return failure(res, "Please enter the parent or guardian's name.", 422);
+    }
+    const loginEmail = noOwn ? `ward-${crypto.randomBytes(5).toString("hex")}@${NOEMAIL_DOMAIN}` : "";
+    const parsed = registerSchema.safeParse(noOwn ? { ...req.body, email: loginEmail, guardianPhone: req.body?.guardianPhone || req.body?.phone } : req.body);
 
     if (!parsed.success) {
       return failure(
@@ -48,7 +60,7 @@ export async function register(
     /* The admission fee must be paid (card) or proof attached (bank transfer) before registering. */
     const feeReference = String(req.body?.feeReference || "");
     const feeProof = String(req.body?.feeProof || "");
-    const email = data.email.toLowerCase();
+    const email = noOwn ? guardianEmail : data.email.toLowerCase();
     let regPayment: { id: string; reference: string } | null = null;
     let proofMime = "";
     let proofBuf: Buffer | null = null;
@@ -83,7 +95,7 @@ export async function register(
 
     const user = await prisma.user.create({
       data: {
-        email: data.email.toLowerCase(),
+        email: noOwn ? loginEmail : data.email.toLowerCase(),
         passwordHash,
         firstName: data.firstName,
         lastName: data.lastName,
@@ -102,6 +114,7 @@ export async function register(
               : undefined,
             guardianName: data.guardianName,
             guardianPhone: data.guardianPhone,
+            ...(noOwn ? { guardianEmail } : {}),
             levelId: data.levelId,
             classId: data.classId,
             status: "PENDING"
@@ -165,6 +178,16 @@ export async function register(
           });
         }
       }
+    }
+
+    if (noOwn) {
+      await linkParentForChild({
+        childUserId: user.id,
+        childName: `${data.firstName} ${data.lastName}`,
+        guardianEmail,
+        guardianName: String(data.guardianName || "").trim(),
+        guardianPhone: data.guardianPhone
+      });
     }
 
     await prisma.notification.create({
