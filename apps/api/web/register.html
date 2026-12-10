@@ -239,8 +239,21 @@
   </div>
 
   <div class="form-group">
+    <label style="display:flex;gap:8px;align-items:flex-start;font-weight:normal;cursor:pointer">
+      <input type="checkbox" id="noOwnEmail" style="width:auto;margin-top:3px">
+      <span>This applicant is too young to have an email. I will use a parent or guardian's email.</span>
+    </label>
+  </div>
 
-    <label for="email">
+  <div class="form-group" id="guardianBox" style="display:none">
+    <label for="guardianName">Parent / Guardian Full Name</label>
+    <input type="text" id="guardianName" name="guardianName" autocomplete="off">
+    <small style="display:block;margin-top:4px;opacity:.8">The admission fee receipt, admission letter and student ID number will be sent to the email below. A parent account is created automatically so the parent can follow the child's progress.</small>
+  </div>
+
+  <div class="form-group">
+
+    <label for="email" id="emailLabel">
       Email Address
     </label>
 
@@ -499,6 +512,7 @@ fetch("/api/registration/info")
     const email = d.email || (d.data && d.data.email) || saved.email;
     document.getElementById("email").value = email;
     document.getElementById("email").readOnly = true;
+    if (saved.noOwnEmail === "1") { document.getElementById("noOwnEmail").checked = true; document.getElementById("noOwnEmail").disabled = true; document.getElementById("noOwnEmail").dispatchEvent(new Event("change")); document.getElementById("guardianName").value = saved.guardianName || ""; }
     feeRef = ref;
     document.getElementById("feeChoose").style.display = "none";
     const fp = document.getElementById("feePaid");
@@ -510,6 +524,22 @@ fetch("/api/registration/info")
   } catch (err) {
     showMessage(err.message, "error");
   }
+})();
+
+(function () {
+  var cb = document.getElementById("noOwnEmail");
+  function sync() {
+    var on = cb.checked;
+    document.getElementById("guardianBox").style.display = on ? "block" : "none";
+    document.getElementById("emailLabel").textContent = on ? "Parent / Guardian Email Address" : "Email Address";
+    document.getElementById("phone").placeholder = on ? "Parent / guardian phone" : "";
+  }
+  cb.addEventListener("change", sync);
+  try {
+    var sv = JSON.parse(sessionStorage.getItem("reg_form") || "{}");
+    if (sv.noOwnEmail === "1") { cb.checked = true; document.getElementById("guardianName").value = sv.guardianName || ""; }
+  } catch (e) {}
+  sync();
 })();
 
 form.addEventListener("submit", async function(event) {
@@ -557,6 +587,11 @@ form.addEventListener("submit", async function(event) {
     document.getElementById("levelId").value;
 
   if (phone) data.phone = phone;
+  if (document.getElementById("noOwnEmail").checked) {
+    data.noOwnEmail = true;
+    data.guardianName = document.getElementById("guardianName").value.trim();
+    if (!data.guardianName) { showMessage("Please enter the parent or guardian's name.", "error"); return; }
+  }
   if (dateOfBirth) data.dateOfBirth = dateOfBirth;
   if (gender) data.gender = gender;
   const bloodGroup = document.getElementById("bloodGroup").value;
@@ -588,6 +623,8 @@ form.addEventListener("submit", async function(event) {
       ["firstName", "lastName", "email", "phone", "dateOfBirth", "gender", "bloodGroup", "levelId"].forEach(function (id) {
         saved[id] = document.getElementById(id).value;
       });
+      saved.noOwnEmail = document.getElementById("noOwnEmail").checked ? "1" : "";
+      saved.guardianName = document.getElementById("guardianName").value;
       sessionStorage.setItem("reg_form", JSON.stringify(saved));
       const pr = await fetch("/api/registration/pay", {
         method: "POST",
