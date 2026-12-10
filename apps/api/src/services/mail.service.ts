@@ -1,5 +1,21 @@
 /* Sends email. Uses the Brevo web API (works on Render's free plan, which blocks SMTP ports)
    when BREVO_API_KEY is set, otherwise falls back to SMTP_* settings. Never throws. */
+import { prisma } from "../config/prisma";
+
+/* Young applicants with no e-mail of their own get a private placeholder login address.
+   Anything addressed to it is delivered to the parent/guardian e-mail saved on the student record. */
+export const NOEMAIL_DOMAIN = "noemail.maknazul.local";
+
+async function realRecipient(to: string): Promise<string | null> {
+  if (!to.toLowerCase().endsWith("@" + NOEMAIL_DOMAIN)) return to;
+  try {
+    const u = await prisma.user.findUnique({ where: { email: to.toLowerCase() }, select: { studentProfile: { select: { guardianEmail: true } } } });
+    return (u && (u.studentProfile as any)?.guardianEmail) || null;
+  } catch {
+    return null;
+  }
+}
+
 export function mailConfigured(): boolean {
   return Boolean(
     (process.env.BREVO_API_KEY && (process.env.MAIL_FROM_EMAIL || process.env.SMTP_USER)) ||
@@ -37,6 +53,9 @@ async function sendViaBrevo(to: string, subject: string, text: string, attachmen
 
 export async function sendMail(to: string, subject: string, text: string, attachments?: MailAttachment[]): Promise<boolean> {
   if (!mailConfigured()) return false;
+  const target = await realRecipient(to);
+  if (!target) return false;
+  to = target;
   try {
     if (process.env.BREVO_API_KEY) return await sendViaBrevo(to, subject, text, attachments);
 

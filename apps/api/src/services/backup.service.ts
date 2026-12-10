@@ -95,11 +95,48 @@ async function backupRecipients(): Promise<string[]> {
   return Array.from(new Set(list.map((e) => e.toLowerCase())));
 }
 
+const FRIENDLY: Record<string, string> = {
+  User: "New accounts", StudentProfile: "New student applications", CourseEnrollment: "Course enrolments",
+  TestAttempt: "Tests taken", Payment: "Payment records", Certificate: "Certificates issued",
+  LiveClass: "Live classes scheduled", Announcement: "Announcements", Lecture: "Lectures added"
+};
+
+/* Plain-text summary of the last 24 hours, put at the top of the daily admin e-mail. Never throws. */
+export async function activitySummary(): Promise<string> {
+  const out: string[] = [];
+  try {
+    const since = new Date(Date.now() - 24 * 3600 * 1000);
+    out.push("ACTIVITY IN THE LAST 24 HOURS");
+    let any = false;
+    for (const m of Prisma.dmmf.datamodel.models) {
+      if (!FRIENDLY[m.name] || !m.fields.some((f) => f.name === "createdAt")) continue;
+      const d = (prisma as any)[lowerFirst(m.name)];
+      const n = d ? await d.count({ where: { createdAt: { gte: since } } }) : 0;
+      if (n) { out.push(`  ${FRIENDLY[m.name]}: ${n}`); any = true; }
+    }
+    const { listTransactions, summarise } = await import("./bursar.service");
+    const rows = await listTransactions({ from: since, to: new Date() });
+    const s = summarise(rows);
+    const naira = (n: number) => "N" + Math.round(n).toLocaleString("en-NG");
+    out.push(`  Money received: ${naira(s.collected)} (${s.paidCount} payments)`);
+    if (s.pendingCount) out.push(`  Payments waiting: ${naira(s.pending)} (${s.pendingCount})`);
+    if (s.failedCount) out.push(`  Failed or cancelled payments: ${s.failedCount}`);
+    if (!any && !rows.length) out.push("  No new activity.");
+    const status = await prisma.studentProfile.groupBy({ by: ["status"], _count: { _all: true } });
+    out.push("", "STUDENTS NOW: " + status.map((x: any) => `${x.status.toLowerCase()} ${x._count._all}`).join(", "));
+  } catch (e) {
+    console.error("activitySummary failed:", e);
+    out.push("(Activity summary could not be prepared today.)");
+  }
+  return out.join("\n");
+}
+
 /* Builds a backup and e-mails it to the admins. Never throws. */
 export async function emailBackup(): Promise<{ ok: boolean; message: string; sentTo: number; bytes: number }> {
   try {
     if (!mailConfigured()) return { ok: false, message: "E-mail is not set up on the server.", sentTo: 0, bytes: 0 };
     const b = await buildBackup(true);
+    const activity = await activitySummary();
     const to = await backupRecipients();
     if (!to.length) return { ok: false, message: "No admin e-mail address found.", sentTo: 0, bytes: b.buffer.length };
     const total = Object.values(b.counts).reduce((t, n) => t + n, 0);
@@ -110,7 +147,7 @@ export async function emailBackup(): Promise<{ ok: boolean; message: string; sen
       .join("\n");
     const body =
       `Assalamu alaikum,\n\nThis is the database backup of MAKNAZUL IRFAN ACADEMY made on ${b.createdAt.toUTCString()}.\n` +
-      `Records saved: ${total}\n${lines}\n\n` +
+      `${activity}\n\nRECORDS SAVED IN THE BACKUP: ${total}\n${lines}\n\n` +
       (small
         ? `The backup is attached as a zip file. Unzip it to get ${b.filename}; that is the file the Restore tool accepts. Keep it somewhere safe and do not share it: it contains student and account data. To save space, uploaded study files (PDFs and similar) are not inside this e-mailed copy. The Download backup button in the admin portal includes them.\n`
         : `The backup is too large to attach (${Math.round(b.buffer.length / 1024)} KB). Please log in as admin and download it from Profile > Data backup.\n`) +
