@@ -48,6 +48,31 @@ export async function buildBackup(light = false) {
   return { buffer, counts, createdAt, filename: `maknazul-backup-${lagos}.json.gz` };
 }
 
+/* Brevo refuses .gz attachments, so the e-mailed copy is wrapped in a plain .zip (stored, no extra compression). */
+function crc32(buf: Buffer): number {
+  let c = ~0;
+  for (let i = 0; i < buf.length; i++) {
+    c ^= buf[i];
+    for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (0xedb88320 & -(c & 1));
+  }
+  return ~c >>> 0;
+}
+export function zipSingle(name: string, data: Buffer): Buffer {
+  const n = Buffer.from(name, "utf8");
+  const crc = crc32(data);
+  const local = Buffer.alloc(30);
+  local.writeUInt32LE(0x04034b50, 0); local.writeUInt16LE(20, 4); local.writeUInt16LE(0x0800, 6);
+  local.writeUInt32LE(crc, 14); local.writeUInt32LE(data.length, 18); local.writeUInt32LE(data.length, 22); local.writeUInt16LE(n.length, 26);
+  const central = Buffer.alloc(46);
+  central.writeUInt32LE(0x02014b50, 0); central.writeUInt16LE(20, 4); central.writeUInt16LE(20, 6); central.writeUInt16LE(0x0800, 8);
+  central.writeUInt32LE(crc, 16); central.writeUInt32LE(data.length, 20); central.writeUInt32LE(data.length, 24); central.writeUInt16LE(n.length, 28);
+  const offset = local.length + n.length + data.length;
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(1, 8); end.writeUInt16LE(1, 10);
+  end.writeUInt32LE(central.length + n.length, 12); end.writeUInt32LE(offset, 16);
+  return Buffer.concat([local, n, data, central, n, end]);
+}
+
 export async function markTask(key: string, detail?: string) {
   await prisma.systemTask.upsert({
     where: { key },
@@ -87,7 +112,7 @@ export async function emailBackup(): Promise<{ ok: boolean; message: string; sen
       `Assalamu alaikum,\n\nThis is the database backup of MAKNAZUL IRFAN ACADEMY made on ${b.createdAt.toUTCString()}.\n` +
       `Records saved: ${total}\n${lines}\n\n` +
       (small
-        ? `The backup file is attached (${b.filename}). Keep it somewhere safe and do not share it: it contains student and account data. To save space, uploaded study files (PDFs and similar) are not inside this e-mailed copy. The Download backup button in the admin portal includes them.\n`
+        ? `The backup is attached as a zip file. Unzip it to get ${b.filename}; that is the file the Restore tool accepts. Keep it somewhere safe and do not share it: it contains student and account data. To save space, uploaded study files (PDFs and similar) are not inside this e-mailed copy. The Download backup button in the admin portal includes them.\n`
         : `The backup is too large to attach (${Math.round(b.buffer.length / 1024)} KB). Please log in as admin and download it from Profile > Data backup.\n`) +
       `\nMAKNAZUL IRFAN ACADEMY`;
     let sent = 0;
@@ -96,7 +121,7 @@ export async function emailBackup(): Promise<{ ok: boolean; message: string; sen
         addr,
         `Database backup ${b.createdAt.toISOString().slice(0, 10)} - MAKNAZUL IRFAN ACADEMY`,
         body,
-        small ? [{ filename: b.filename, content: b.buffer }] : undefined
+        small ? [{ filename: b.filename.replace(/\.json\.gz$/, ".zip"), content: zipSingle(b.filename, b.buffer) }] : undefined
       );
       if (ok) sent++;
     }
