@@ -7,7 +7,7 @@ import { hashPassword } from "../utils/password";
 import { success, failure } from "../utils/http";
 import { requireAuth } from "../middleware/auth";
 import { requireRole } from "../middleware/role";
-import { sendMail, mailConfigured } from "../services/mail.service";
+import { sendMail, mailConfigured, NOEMAIL_DOMAIN } from "../services/mail.service";
 
 const router = Router();
 
@@ -30,11 +30,19 @@ router.post("/forgot", async (req, res) => {
   if (!parsed.success) return failure(res, "Enter a valid email address.", 422);
   const email = parsed.data.email.toLowerCase();
   try {
-    const user = await prisma.user.findUnique({
+    let users = await prisma.user.findMany({
       where: { email },
       select: { id: true, firstName: true, lastName: true, email: true }
     });
-    if (user) {
+    // A parent/guardian e-mail used for a young applicant who has no e-mail of their own.
+    if (!users.length) {
+      users = await prisma.user.findMany({
+        where: { email: { endsWith: "@" + NOEMAIL_DOMAIN }, studentProfile: { is: { guardianEmail: email } as any } },
+        select: { id: true, firstName: true, lastName: true, email: true },
+        take: 5
+      });
+    }
+    for (const user of users) {
       const recent = await prisma.passwordReset.count({
         where: { userId: user.id, createdAt: { gt: new Date(Date.now() - 60 * 60 * 1000) } }
       });
@@ -48,9 +56,10 @@ router.post("/forgot", async (req, res) => {
           await sendMail(
             user.email,
             "Reset your MAKNAZUL IRFAN password",
-            `Assalamu alaikum ${user.firstName},\n\nUse this link to choose a new password (valid for 1 hour):\n${link}\n\nIf you did not ask for this, ignore this message.\n\nMAKNAZUL IRFAN ACADEMY`
+            `Assalamu alaikum ${user.firstName},\n\nUse this link to choose a new password for ${user.firstName} ${user.lastName} (valid for 1 hour):\n${link}\n\nIf you did not ask for this, ignore this message.\n\nMAKNAZUL IRFAN ACADEMY`
           );
         }
+        const shown = user.email.endsWith("@" + NOEMAIL_DOMAIN) ? `parent email ${email}` : user.email;
         const admins = await prisma.user.findMany({ where: { role: "ADMIN" }, select: { id: true } });
         if (admins.length) {
           await prisma.notification.createMany({
@@ -58,7 +67,7 @@ router.post("/forgot", async (req, res) => {
               userId: a.id,
               type: "ANNOUNCEMENT" as const,
               title: "Password reset requested",
-              message: `${user.firstName} ${user.lastName} (${user.email}) asked to reset their password. You can set a new one from Admin > Reset Password.`
+              message: `${user.firstName} ${user.lastName} (${shown}) asked to reset their password. You can set a new one from Admin > Reset Password.`
             }))
           });
         }
