@@ -176,6 +176,8 @@ model StudentProfile {
 
   guardianPhone String?
 
+  guardianEmail String?
+
   status StudentStatus @default(PENDING)
 
   levelId String?
