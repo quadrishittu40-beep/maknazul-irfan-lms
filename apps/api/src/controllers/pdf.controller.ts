@@ -818,6 +818,19 @@ async function renderReceipt(res: Response, d: ReceiptData) {
   }
 }
 
+/* Who may open a payment receipt: admin, bursar, the student, or a parent linked to that student. */
+async function canViewReceipt(req: AuthenticatedRequest, ownerUserId: string): Promise<boolean> {
+  const me = req.user!;
+  if (["ADMIN", "BURSAR"].includes(me.role)) return true;
+  if (me.id === ownerUserId) return true;
+  if (me.role === "PARENT") return canViewStudent(req, ownerUserId);
+  return false;
+}
+
+function shownEmail(e: string): string {
+  return e.toLowerCase().endsWith("@noemail.maknazul.local") ? "" : e;
+}
+
 export async function receiptPdf(req: AuthenticatedRequest, res: Response) {
   try {
     const me = req.user!;
@@ -829,7 +842,7 @@ export async function receiptPdf(req: AuthenticatedRequest, res: Response) {
       }
     });
     if (!payment) return failure(res, "Payment not found.", 404);
-    if (!["ADMIN", "BURSAR"].includes(me.role) && payment.student.user.id !== me.id) {
+    if (!(await canViewReceipt(req, payment.student.user.id))) {
       return failure(res, "Access denied.", 403);
     }
     if (payment.status !== "PAID") {
@@ -839,7 +852,7 @@ export async function receiptPdf(req: AuthenticatedRequest, res: Response) {
     renderReceipt(res, {
       reference: payment.reference,
       name: `${u.firstName} ${u.lastName}`.trim(),
-      email: u.email,
+      email: shownEmail(u.email),
       purpose: payment.course?.title || "-",
       method: String(payment.provider).replace("_", " "),
       amount: Number(payment.amount),
@@ -860,13 +873,13 @@ export async function admissionReceiptPdf(req: AuthenticatedRequest, res: Respon
       include: { student: { include: { user: { select: { id: true, firstName: true, lastName: true, email: true } } } } }
     });
     if (!fee) return failure(res, "Payment not found.", 404);
-    if (!["ADMIN", "BURSAR"].includes(me.role) && fee.student.user.id !== me.id) return failure(res, "Access denied.", 403);
+    if (!(await canViewReceipt(req, fee.student.user.id))) return failure(res, "Access denied.", 403);
     if (fee.status !== "PAID") return failure(res, "A receipt is only available for paid fees.", 400);
     const u = fee.student.user;
     renderReceipt(res, {
       reference: fee.reference,
       name: `${u.firstName} ${u.lastName}`.trim(),
-      email: u.email,
+      email: shownEmail(u.email),
       purpose: "Admission Fee",
       method: String(fee.provider).replace("_", " "),
       amount: Number(fee.amount),
@@ -903,13 +916,13 @@ export async function receiptByReferencePdf(req: AuthenticatedRequest, res: Resp
       }
     });
     if (exam) {
-      if (!me || (!["ADMIN", "BURSAR"].includes(me.role) && exam.student.user.id !== me.id)) return failure(res, "Access denied.", 403);
+      if (!me || !(await canViewReceipt(req, exam.student.user.id))) return failure(res, "Access denied.", 403);
       if (exam.status !== "PAID") return failure(res, "A receipt is only available for paid fees.", 400);
       const u = exam.student.user;
       return renderReceipt(res, {
         reference: exam.reference,
         name: `${u.firstName} ${u.lastName}`.trim(),
-        email: u.email,
+        email: shownEmail(u.email),
         purpose: `Exam Registration - ${exam.examSession.title}`,
         method: String(exam.provider).replace("_", " "),
         amount: Number(exam.amount),
@@ -932,7 +945,7 @@ export async function termFeeReceiptPdf(req: AuthenticatedRequest, res: Response
       include: { student: { include: { user: { select: { id: true, firstName: true, lastName: true, email: true } } } } }
     });
     if (!fee) return failure(res, "Payment not found.", 404);
-    if (!["ADMIN", "BURSAR"].includes(me.role) && fee.student.user.id !== me.id) return failure(res, "Access denied.", 403);
+    if (!(await canViewReceipt(req, fee.student.user.id))) return failure(res, "Access denied.", 403);
     if (fee.status !== "PAID") return failure(res, "A receipt is only available for paid fees.", 400);
     const u = fee.student.user;
     const m = /^(\d{4})-Q([1-4])$/.exec(fee.period);
@@ -940,7 +953,7 @@ export async function termFeeReceiptPdf(req: AuthenticatedRequest, res: Response
     renderReceipt(res, {
       reference: fee.reference,
       name: `${u.firstName} ${u.lastName}`.trim(),
-      email: u.email,
+      email: shownEmail(u.email),
       purpose: label,
       method: String(fee.provider).replace("_", " "),
       amount: Number(fee.amount),
