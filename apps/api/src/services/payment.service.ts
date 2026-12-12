@@ -623,7 +623,7 @@ export async function verifyExamPayment(userId: string, reference: string) {
 
 /* ---------------- Quarterly tuition fee (Paystack) ---------------- */
 
-export async function initializeTermPayment(userId: string, callbackUrl?: string) {
+export async function initializeTermPayment(userId: string, callbackUrl?: string, payerOverride?: string) {
   const student = await prisma.studentProfile.findUnique({
     where: { userId },
     include: { user: true, level: true }
@@ -637,7 +637,7 @@ export async function initializeTermPayment(userId: string, callbackUrl?: string
   });
   if (existing?.status === "PAID") throw new Error("Your fee for this quarter is already paid.");
 
-  const email = payerEmail(student as any);
+  const email = payerOverride || payerEmail(student as any);
   const reference = `TRM-${Date.now()}-${crypto.randomBytes(4).toString("hex").toUpperCase()}`;
   await prisma.termFee.upsert({
     where: { studentId_period: { studentId: student.id, period } },
