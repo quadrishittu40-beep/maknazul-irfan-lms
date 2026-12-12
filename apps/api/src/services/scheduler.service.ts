@@ -8,6 +8,7 @@ let running = false;
 
 const hoursSince = (d?: Date | null) => (d ? (Date.now() - d.getTime()) / 3600000 : Infinity);
 const lagosHour = () => new Date(Date.now() + 3600000).getUTCHours();
+const lagosDayOf = (d: Date) => new Date(d.getTime() + 3600000).toISOString().slice(0, 10);
 
 /* Runs whatever is due. Safe to call often: each job checks when it last ran (stored in the database). */
 export async function runDailyJobs(): Promise<Record<string, unknown>> {
@@ -15,9 +16,11 @@ export async function runDailyJobs(): Promise<Record<string, unknown>> {
   running = true;
   const out: Record<string, unknown> = {};
   try {
-    const backupEvery = Number(process.env.BACKUP_EVERY_HOURS || 24);
+    // Daily backup and activity e-mail: once per Lagos day, from 7 am (not "24 hours after the last one",
+    // which slipped later every day and could miss the morning).
     const b = await lastRun("backup-email");
-    if (hoursSince(b?.at) >= backupEvery) out.backup = await emailBackup();
+    const backupDue = lagosHour() >= 7 && (!b || lagosDayOf(b.at) !== lagosToday().key) && hoursSince(b?.at) >= 6;
+    if (backupDue) out.backup = await emailBackup();
     else out.backup = "not due";
 
     // fee reminders go out from 8 am Lagos time, at most once a day
