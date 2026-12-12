@@ -27,11 +27,11 @@ router.get("/children", requireRole("PARENT"), async (req: any, res) => {
               select: {
                 id: true,
                 status: true,
-                admissionFee: { select: { status: true, amount: true } },
+                admissionFee: { select: { status: true, amount: true, reference: true } },
                 enrollments: { select: { course: { select: { id: true, title: true } } } },
                 payments: {
                   orderBy: { createdAt: "desc" },
-                  select: { id: true, amount: true, status: true, provider: true, createdAt: true, course: { select: { title: true } } }
+                  select: { id: true, amount: true, status: true, provider: true, reference: true, createdAt: true, course: { select: { title: true } } }
                 }
               }
             }
@@ -90,6 +90,7 @@ router.get("/children", requireRole("PARENT"), async (req: any, res) => {
         amount: Number(p.amount),
         status: p.status,
         provider: p.provider,
+        reference: p.reference,
         date: p.createdAt
       }));
 
@@ -98,7 +99,7 @@ router.get("/children", requireRole("PARENT"), async (req: any, res) => {
         name: `${s.firstName} ${s.lastName}`.trim(),
         email: s.email.endsWith("@noemail.maknazul.local") ? "" : s.email,
         status: sp ? sp.status : "PENDING",
-        admissionFee: sp?.admissionFee ? { status: sp.admissionFee.status, amount: Number(sp.admissionFee.amount) } : null,
+        admissionFee: sp?.admissionFee ? { status: sp.admissionFee.status, amount: Number(sp.admissionFee.amount), reference: sp.admissionFee.reference } : null,
         courses: courses,
         enrolled: (sp?.enrollments || []).map((e) => e.course.title),
         overallAverage: overall,
@@ -163,6 +164,7 @@ router.get("/fees", requireRole("PARENT"), async (req: any, res) => {
           amount: Number(h.amount),
           status: h.status,
           provider: h.provider,
+          reference: h.reference,
           paidAt: h.paidAt
         }))
       });
