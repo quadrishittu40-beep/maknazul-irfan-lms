@@ -32,6 +32,7 @@ a.btn{display:inline-block;background:#d4af37;color:#1a1a1a;text-decoration:none
 function esc(s){return String(s==null?"":s).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c];});}
 function naira(n){return "₦"+Number(n||0).toLocaleString("en-NG");}
 function dt(d){try{return new Date(d).toLocaleDateString("en-GB");}catch(e){return "";}}
+function rcpt(ref){return ref?' <a href="/api/pdf/receipt/ref/'+encodeURIComponent(ref)+'" target="_blank" style="color:#064e3b;font-weight:bold">Receipt</a>':"";}
 function say(t,bad){document.getElementById("msg").innerHTML=t?'<div class="'+(bad?"err":"note")+'">'+esc(t)+'</div>':"";}
 async function logout(){try{await fetch("/api/auth/logout",{method:"POST",credentials:"include"});}catch(e){}location.href="login.html";}
 function render(children){
@@ -45,14 +46,14 @@ function render(children){
       +'<div class="box"><b>'+att+'</b><span>Live class attendance ('+c.attendance.attended+'/'+c.attendance.held+')</span></div>'
       +'<div class="box"><b>'+naira(c.totalPaid)+'</b><span>Fees paid</span></div>'
       +'<div class="box"><b>'+naira(c.totalPending)+'</b><span>Fees pending</span></div></div>';
-    if(c.admissionFee)h+='<p class="sub">Admission fee: <span class="'+(c.admissionFee.status==="PAID"?"ok":"bad")+'">'+esc(c.admissionFee.status)+'</span> ('+naira(c.admissionFee.amount)+')</p>';
+    if(c.admissionFee)h+='<p class="sub">Admission fee: <span class="'+(c.admissionFee.status==="PAID"?"ok":"bad")+'">'+esc(c.admissionFee.status)+'</span> ('+naira(c.admissionFee.amount)+')'+(c.admissionFee.status==="PAID"?rcpt(c.admissionFee.reference):"")+'</p>';
     h+='<p style="margin-top:10px"><a class="btn" href="/api/pdf/reportcard?userId='+encodeURIComponent(c.userId)+'">Report Card (PDF)</a><a class="btn" href="/api/pdf/admission-letter?userId='+encodeURIComponent(c.userId)+'">Admission Letter (PDF)</a><a class="btn" href="calendar.html">Academic Calendar</a></p>';
     h+='<h2>Courses</h2>';
     h+=c.courses.length?'<div class="tablewrap"><table><tr><th>Course</th><th>Tests</th><th>Average</th></tr>'+c.courses.map(function(x){return'<tr><td>'+esc(x.title)+'</td><td>'+x.tests+'</td><td>'+x.average+'%</td></tr>';}).join("")+'</table></div>':'<p class="empty">'+(c.enrolled.length?'Enrolled in: '+esc(c.enrolled.join(", "))+'. No test results yet.':'No courses yet.')+'</p>';
     h+='<h2>Recent test results</h2>';
     h+=c.recentResults.length?'<div class="tablewrap"><table><tr><th>Test</th><th>Course</th><th>Score</th><th>Result</th><th>Date</th></tr>'+c.recentResults.map(function(r){return'<tr><td>'+esc(r.test)+'</td><td>'+esc(r.course)+'</td><td>'+r.percentage+'%</td><td class="'+(r.passed?"ok":"bad")+'">'+(r.passed?"Passed":"Failed")+'</td><td>'+dt(r.date)+'</td></tr>';}).join("")+'</table></div>':'<p class="empty">No results yet.</p>';
     h+='<h2>Course payments</h2>';
-    h+=c.payments.length?'<div class="tablewrap"><table><tr><th>Course</th><th>Amount</th><th>Status</th><th>Date</th></tr>'+c.payments.map(function(p){return'<tr><td>'+esc(p.course)+'</td><td>'+naira(p.amount)+'</td><td class="'+(p.status==="PAID"?"ok":"")+'">'+esc(p.status)+'</td><td>'+dt(p.date)+'</td></tr>';}).join("")+'</table></div>':'<p class="empty">No payments yet.</p>';
+    h+=c.payments.length?'<div class="tablewrap"><table><tr><th>Course</th><th>Amount</th><th>Status</th><th>Date</th><th>Receipt</th></tr>'+c.payments.map(function(p){return'<tr><td>'+esc(p.course)+'</td><td>'+naira(p.amount)+'</td><td class="'+(p.status==="PAID"?"ok":"")+'">'+esc(p.status)+'</td><td>'+dt(p.date)+'</td><td>'+(p.status==="PAID"?rcpt(p.reference):"")+'</td></tr>';}).join("")+'</table></div>':'<p class="empty">No payments yet.</p>';
     return h+'</div>';
   }).join("");
 }
@@ -63,7 +64,7 @@ function renderFees(fees){
     var h='<b>Quarterly fee &middot; '+esc(f.label)+'</b><div class="amt">'+naira(f.amount)+'</div>';
     if(f.paid){h+='<p class="ok">&#10004; Paid. Your child has full access.</p>';}
     else{h+='<p class="bad">Not paid</p><p class="sub">Pay this fee to open lectures, classes, live classes, exams and results.</p><button type="button" class="paybtn" data-u="'+esc(f.userId)+'">Pay '+naira(f.amount)+' with card</button><p class="sub" style="margin-top:8px">Paid by cash or bank transfer? Tell the academy and it will be recorded.</p>';}
-    if(f.history&&f.history.length){h+='<div class="tablewrap" style="margin-top:10px"><table><tr><th>Quarter</th><th>Amount</th><th>Status</th><th>Paid on</th></tr>'+f.history.map(function(x){return'<tr><td>'+esc(x.label)+'</td><td>'+naira(x.amount)+'</td><td class="'+(x.status==="PAID"?"ok":"")+'">'+esc(x.status)+'</td><td>'+(x.paidAt?dt(x.paidAt):"")+'</td></tr>';}).join("")+'</table></div>';}
+    if(f.history&&f.history.length){h+='<div class="tablewrap" style="margin-top:10px"><table><tr><th>Quarter</th><th>Amount</th><th>Status</th><th>Paid on</th><th>Receipt</th></tr>'+f.history.map(function(x){return'<tr><td>'+esc(x.label)+'</td><td>'+naira(x.amount)+'</td><td class="'+(x.status==="PAID"?"ok":"")+'">'+esc(x.status)+'</td><td>'+(x.paidAt?dt(x.paidAt):"")+'</td><td>'+(x.status==="PAID"?rcpt(x.reference):"")+'</td></tr>';}).join("")+'</table></div>';}
     el.innerHTML=h;
   });
   Array.prototype.forEach.call(document.querySelectorAll(".paybtn"),function(b){
