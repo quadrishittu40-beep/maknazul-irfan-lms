@@ -5,6 +5,8 @@ import { hashPassword } from "../utils/password";
 import { success, failure } from "../utils/http";
 import { requireAuth } from "../middleware/auth";
 import { requireRole } from "../middleware/role";
+import { feeForLevel, currentPeriod, periodInfo } from "../services/termfee.service";
+import { initializeTermPayment, verifyTermPayment } from "../services/payment.service";
 
 const router = Router();
 router.use(requireAuth);
@@ -94,7 +96,7 @@ router.get("/children", requireRole("PARENT"), async (req: any, res) => {
       children.push({
         userId: s.id,
         name: `${s.firstName} ${s.lastName}`.trim(),
-        email: s.email,
+        email: s.email.endsWith("@noemail.maknazul.local") ? "" : s.email,
         status: sp ? sp.status : "PENDING",
         admissionFee: sp?.admissionFee ? { status: sp.admissionFee.status, amount: Number(sp.admissionFee.amount) } : null,
         courses: courses,
@@ -117,6 +119,94 @@ router.get("/children", requireRole("PARENT"), async (req: any, res) => {
   } catch (error) {
     console.error("parent children error:", error);
     return failure(res, "Unable to load your children's records.", 500);
+  }
+});
+
+/* ---------- Parent: quarterly fee of each child, and paying it ---------- */
+router.get("/fees", requireRole("PARENT"), async (req: any, res) => {
+  try {
+    const links = await prisma.parentLink.findMany({
+      where: { parentId: req.user.id },
+      select: {
+        student: {
+          select: {
+            id: true,
+            studentProfile: {
+              select: { id: true, level: { select: { name: true } } }
+            }
+          }
+        }
+      }
+    });
+    const cur = currentPeriod();
+    const out: any[] = [];
+    for (const l of links) {
+      const sp = l.student.studentProfile;
+      if (!sp) continue;
+      const amount = feeForLevel(sp.level?.name);
+      const history = await prisma.termFee.findMany({
+        where: { studentId: sp.id },
+        orderBy: { createdAt: "desc" },
+        take: 6
+      });
+      const now = history.find((h) => h.period === cur.period);
+      out.push({
+        userId: l.student.id,
+        level: sp.level?.name || null,
+        period: cur.period,
+        label: cur.label,
+        amount,
+        required: amount !== null,
+        paid: amount === null ? true : now?.status === "PAID",
+        history: history.map((h) => ({
+          label: periodInfo(h.period).label,
+          amount: Number(h.amount),
+          status: h.status,
+          provider: h.provider,
+          paidAt: h.paidAt
+        }))
+      });
+    }
+    return success(res, { fees: out });
+  } catch (error) {
+    console.error("parent fees error:", error);
+    return failure(res, "Unable to load the fees.", 500);
+  }
+});
+
+router.post("/pay-term", requireRole("PARENT"), async (req: any, res) => {
+  try {
+    const childUserId = String(req.body?.childUserId || "");
+    const link = await prisma.parentLink.findFirst({
+      where: { parentId: req.user.id, studentUserId: childUserId },
+      select: { id: true }
+    });
+    if (!link) return failure(res, "That child is not linked to your account.", 403);
+    const me = await prisma.user.findUnique({ where: { id: req.user.id }, select: { email: true } });
+    const out = await initializeTermPayment(childUserId, `${process.env.APP_URL || ""}/parent.html`, me?.email);
+    return success(res, out);
+  } catch (error: any) {
+    return failure(res, error.message || "Unable to start the payment.", 400);
+  }
+});
+
+router.get("/verify/:reference", requireRole("PARENT"), async (req: any, res) => {
+  try {
+    const reference = String(req.params.reference);
+    const fee = await prisma.termFee.findUnique({
+      where: { reference },
+      select: { student: { select: { userId: true } } }
+    });
+    if (!fee) return failure(res, "Payment record not found.", 404);
+    const link = await prisma.parentLink.findFirst({
+      where: { parentId: req.user.id, studentUserId: fee.student.userId },
+      select: { id: true }
+    });
+    if (!link) return failure(res, "That payment does not belong to your children.", 403);
+    const rec = await verifyTermPayment(fee.student.userId, reference);
+    return success(res, { status: rec.status, paid: rec.status === "PAID" });
+  } catch (error: any) {
+    return failure(res, error.message || "Unable to verify the payment.", 400);
   }
 });
 
