@@ -3,6 +3,7 @@ import crypto from "crypto";
 import { prisma } from "../config/prisma";
 import { env } from "../config/env";
 import { feeForLevel, currentPeriod, periodInfo } from "./termfee.service";
+import { NOEMAIL_DOMAIN } from "./mail.service";
 
 type PaystackInitializeResponse = {
   status: boolean;
@@ -33,423 +34,238 @@ function getPaystackSecretKey(): string {
   const key = process.env.PAYSTACK_SECRET_KEY;
 
   if (!key) {
-    throw new Error(
-      "PAYSTACK_SECRET_KEY is not configured."
-    );
+    throw new Error("PAYSTACK_SECRET_KEY is not configured.");
   }
 
   /* Remove hidden characters (spaces, direction marks) that get copied along with the key on phones. */
   const clean = key.replace(/[^\x21-\x7E]/g, "");
 
   if (!clean) {
-    throw new Error(
-      "PAYSTACK_SECRET_KEY is not configured."
-    );
+    throw new Error("PAYSTACK_SECRET_KEY is not configured.");
   }
 
   return clean;
 }
 
 function generateReference(): string {
-  return `MIA-${Date.now()}-${crypto
-    .randomBytes(5)
-    .toString("hex")
-    .toUpperCase()}`;
+  return `MIA-${Date.now()}-${crypto.randomBytes(5).toString("hex").toUpperCase()}`;
 }
 
-async function paystackRequest<T>(
-  endpoint: string,
-  options: RequestInit
-): Promise<T> {
-  const response = await fetch(
-    `https://api.paystack.co${endpoint}`,
-    {
-      ...options,
-      headers: {
-        Authorization: `Bearer ${getPaystackSecretKey()}`,
-        "Content-Type": "application/json",
-        ...(options.headers || {})
-      }
+/* Email given to Paystack. A young applicant with no email of their own pays with the parent/guardian email. */
+function payerEmail(student: { guardianEmail?: string | null; user: { email: string } }): string {
+  const e = student.user.email;
+  if (e.toLowerCase().endsWith("@" + NOEMAIL_DOMAIN)) {
+    if (student.guardianEmail) return student.guardianEmail;
+    throw new Error("A parent or guardian email is needed for card payment. Please contact the academy.");
+  }
+  return e;
+}
+
+async function paystackRequest<T>(endpoint: string, options: RequestInit): Promise<T> {
+  const response = await fetch(`https://api.paystack.co${endpoint}`, {
+    ...options,
+    headers: {
+      Authorization: `Bearer ${getPaystackSecretKey()}`,
+      "Content-Type": "application/json",
+      ...(options.headers || {})
     }
-  );
+  });
 
   const data = await response.json();
 
   if (!response.ok) {
-    throw new Error(
-      data?.message ||
-        "Paystack request failed."
-    );
+    throw new Error(data?.message || "Paystack request failed.");
   }
 
   return data as T;
 }
 
-export async function initializeCoursePayment(
-  userId: string,
-  courseId: string,
-  callbackUrl?: string
-) {
-  const student =
-    await prisma.studentProfile.findUnique({
-      where: {
-        userId
-      },
-      include: {
-        user: true
-      }
-    });
+export async function initializeCoursePayment(userId: string, courseId: string, callbackUrl?: string) {
+  const student = await prisma.studentProfile.findUnique({
+    where: { userId },
+    include: { user: true }
+  });
 
   if (!student) {
-    throw new Error(
-      "Student profile not found."
-    );
+    throw new Error("Student profile not found.");
   }
 
-  if (
-    student.status !== "APPROVED" &&
-    student.status !== "ENROLLED"
-  ) {
-    throw new Error(
-      "Your student account is not approved for enrollment."
-    );
+  if (student.status !== "APPROVED" && student.status !== "ENROLLED") {
+    throw new Error("Your student account is not approved for enrollment.");
   }
 
-  const course =
-    await prisma.course.findUnique({
-      where: {
-        id: courseId
-      }
-    });
+  const course = await prisma.course.findUnique({ where: { id: courseId } });
 
   if (!course) {
     throw new Error("Course not found.");
   }
 
   if (course.status !== "PUBLISHED") {
-    throw new Error(
-      "This course is not currently available."
-    );
+    throw new Error("This course is not currently available.");
   }
 
-  /*
-   * The current LMS treats a course with a null
-   * price as free.
-   */
-  const amount =
-    Number((course as any).price ?? 0);
+  /* The current LMS treats a course with a null price as free. */
+  const amount = Number((course as any).price ?? 0);
 
   if (amount <= 0) {
-    throw new Error(
-      "This course does not require payment."
-    );
+    throw new Error("This course does not require payment.");
   }
 
-  const existingEnrollment =
-    await prisma.courseEnrollment.findUnique({
-      where: {
-        studentId_courseId: {
-          studentId: student.id,
-          courseId
-        }
-      }
-    });
+  const existingEnrollment = await prisma.courseEnrollment.findUnique({
+    where: { studentId_courseId: { studentId: student.id, courseId } }
+  });
 
   if (existingEnrollment) {
-    throw new Error(
-      "You are already enrolled in this course."
-    );
+    throw new Error("You are already enrolled in this course.");
   }
 
-  const existingPayment =
-    await prisma.payment.findFirst({
-      where: {
-        studentId: student.id,
-        courseId,
-        status: "PAID"
-      }
-    });
+  const existingPayment = await prisma.payment.findFirst({
+    where: { studentId: student.id, courseId, status: "PAID" }
+  });
 
   if (existingPayment) {
-    throw new Error(
-      "This course has already been paid for."
-    );
+    throw new Error("This course has already been paid for.");
   }
 
-  const reference =
-    generateReference();
+  const email = payerEmail(student as any);
+  const reference = generateReference();
 
-  /*
-   * Paystack amounts are expressed in
-   * the smallest currency unit.
-   *
-   * For Nigerian Naira:
-   * ₦5,000 = 500000 kobo.
-   */
-  const amountInKobo =
-    Math.round(amount * 100);
+  /* Paystack amounts are expressed in the smallest currency unit (NGN 5,000 = 500000 kobo). */
+  const amountInKobo = Math.round(amount * 100);
 
-  const payment =
-    await prisma.payment.create({
-      data: {
-        studentId: student.id,
-        courseId,
-        amount,
-        currency: "NGN",
-        status: "PENDING",
-        provider: "PAYSTACK",
-        reference
-      } as any
-    });
+  const payment = await prisma.payment.create({
+    data: {
+      studentId: student.id,
+      courseId,
+      amount,
+      currency: "NGN",
+      status: "PENDING",
+      provider: "PAYSTACK",
+      reference
+    } as any
+  });
 
   try {
-    const result =
-      await paystackRequest<PaystackInitializeResponse>(
-        "/transaction/initialize",
-        {
-          method: "POST",
-          body: JSON.stringify({
-            email: student.user.email,
-            amount: amountInKobo,
-            currency: "NGN",
-            reference,
-            callback_url:
-              callbackUrl ||
-              `${env.APP_URL}/payments.html`,
-            metadata: {
-              paymentId: payment.id,
-              studentId: student.id,
-              courseId
-            }
-          })
-        }
-      );
+    const result = await paystackRequest<PaystackInitializeResponse>("/transaction/initialize", {
+      method: "POST",
+      body: JSON.stringify({
+        email,
+        amount: amountInKobo,
+        currency: "NGN",
+        reference,
+        callback_url: callbackUrl || `${env.APP_URL}/payments.html`,
+        metadata: { paymentId: payment.id, studentId: student.id, courseId }
+      })
+    });
 
-    if (
-      !result.status ||
-      !result.data
-    ) {
-      throw new Error(
-        result.message ||
-          "Unable to initialize payment."
-      );
+    if (!result.status || !result.data) {
+      throw new Error(result.message || "Unable to initialize payment.");
     }
 
     return {
       payment,
-      authorizationUrl:
-        result.data.authorization_url,
-      accessCode:
-        result.data.access_code,
-      reference:
-        result.data.reference
+      authorizationUrl: result.data.authorization_url,
+      accessCode: result.data.access_code,
+      reference: result.data.reference
     };
   } catch (error) {
     await prisma.payment.update({
-      where: {
-        id: payment.id
-      },
-      data: {
-        status: "FAILED"
-      } as any
+      where: { id: payment.id },
+      data: { status: "FAILED" } as any
     });
 
     throw error;
   }
 }
 
-export async function verifyCoursePayment(
-  userId: string,
-  reference: string
-) {
-  const student =
-    await prisma.studentProfile.findUnique({
-      where: {
-        userId
-      }
-    });
+export async function verifyCoursePayment(userId: string, reference: string) {
+  const student = await prisma.studentProfile.findUnique({ where: { userId } });
 
   if (!student) {
-    throw new Error(
-      "Student profile not found."
-    );
+    throw new Error("Student profile not found.");
   }
 
-  const payment =
-    await prisma.payment.findFirst({
-      where: {
-        reference,
-        studentId: student.id
-      },
-      include: {
-        course: true
-      }
-    });
+  const payment = await prisma.payment.findFirst({
+    where: { reference, studentId: student.id },
+    include: { course: true }
+  });
 
   if (!payment) {
-    throw new Error(
-      "Payment record not found."
-    );
+    throw new Error("Payment record not found.");
   }
 
-  const result =
-    await paystackRequest<PaystackVerifyResponse>(
-      `/transaction/verify/${encodeURIComponent(
-        reference
-      )}`,
-      {
-        method: "GET"
-      }
-    );
+  const result = await paystackRequest<PaystackVerifyResponse>(
+    `/transaction/verify/${encodeURIComponent(reference)}`,
+    { method: "GET" }
+  );
 
-  if (
-    !result.status ||
-    !result.data
-  ) {
-    throw new Error(
-      result.message ||
-        "Unable to verify payment."
-    );
+  if (!result.status || !result.data) {
+    throw new Error(result.message || "Unable to verify payment.");
   }
 
-  const transaction =
-    result.data;
+  const transaction = result.data;
 
-  const expectedAmount =
-    Math.round(
-      Number((payment as any).amount) * 100
-    );
+  const expectedAmount = Math.round(Number((payment as any).amount) * 100);
 
-  if (
-    transaction.reference !==
-    payment.reference
-  ) {
-    throw new Error(
-      "Payment reference mismatch."
-    );
+  if (transaction.reference !== payment.reference) {
+    throw new Error("Payment reference mismatch.");
   }
 
-  if (
-    transaction.currency !==
-    payment.currency
-  ) {
-    throw new Error(
-      "Payment currency mismatch."
-    );
+  if (transaction.currency !== payment.currency) {
+    throw new Error("Payment currency mismatch.");
   }
 
-  if (
-    transaction.amount !==
-    expectedAmount
-  ) {
-    throw new Error(
-      "Payment amount mismatch."
-    );
+  if (transaction.amount !== expectedAmount) {
+    throw new Error("Payment amount mismatch.");
   }
 
-  if (
-    transaction.status !==
-    "success"
-  ) {
+  if (transaction.status !== "success") {
     await prisma.payment.update({
-      where: {
-        id: payment.id
-      },
+      where: { id: payment.id },
+      data: { status: "FAILED" } as any
+    });
+
+    throw new Error("Payment was not successful.");
+  }
+
+  const updatedPayment = await prisma.$transaction(async (tx) => {
+    const updated = await tx.payment.update({
+      where: { id: payment.id },
+      data: { status: "PAID" } as any
+    });
+
+    await tx.courseEnrollment.upsert({
+      where: { studentId_courseId: { studentId: student.id, courseId: payment.courseId } },
+      create: { studentId: student.id, courseId: payment.courseId },
+      update: {}
+    });
+
+    if (student.status === "APPROVED") {
+      await tx.studentProfile.update({
+        where: { id: student.id },
+        data: { status: "ENROLLED" }
+      });
+    }
+
+    await tx.notification.create({
       data: {
-        status: "FAILED"
+        userId,
+        type: "SYSTEM",
+        title: "Payment Successful",
+        message: `Your payment for "${payment.course.title}" was successful. You are now enrolled in the course.`
       } as any
     });
 
-    throw new Error(
-      "Payment was not successful."
-    );
-  }
+    return updated;
+  });
 
-  const updatedPayment =
-    await prisma.$transaction(
-      async (tx) => {
-        const updated =
-          await tx.payment.update({
-            where: {
-              id: payment.id
-            },
-            data: {
-              status: "PAID"
-            } as any
-          });
-
-        await tx.courseEnrollment.upsert({
-          where: {
-            studentId_courseId: {
-              studentId:
-                student.id,
-              courseId:
-                payment.courseId
-            }
-          },
-          create: {
-            studentId:
-              student.id,
-            courseId:
-              payment.courseId
-          },
-          update: {}
-        });
-
-        if (
-          student.status ===
-          "APPROVED"
-        ) {
-          await tx.studentProfile.update({
-            where: {
-              id: student.id
-            },
-            data: {
-              status: "ENROLLED"
-            }
-          });
-        }
-
-        await tx.notification.create({
-          data: {
-            userId,
-            type: "SYSTEM",
-            title:
-              "Payment Successful",
-            message:
-              `Your payment for "${payment.course.title}" was successful. You are now enrolled in the course.`
-          } as any
-        });
-
-        return updated;
-      }
-    );
-
-  return {
-    payment:
-      updatedPayment,
-    course:
-      payment.course,
-    enrollment:
-      true
-  };
+  return { payment: updatedPayment, course: payment.course, enrollment: true };
 }
 
-export async function verifyPaystackWebhook(
-  rawBody: string,
-  signature: string
-): Promise<boolean> {
-  const secret =
-    getPaystackSecretKey();
+export async function verifyPaystackWebhook(rawBody: string, signature: string): Promise<boolean> {
+  const secret = getPaystackSecretKey();
 
-  const expectedSignature =
-    crypto
-      .createHmac(
-        "sha512",
-        secret
-      )
-      .update(rawBody)
-      .digest("hex");
+  const expectedSignature = crypto.createHmac("sha512", secret).update(rawBody).digest("hex");
 
   const expected = Buffer.from(expectedSignature);
   const received = Buffer.from(signature);
@@ -461,25 +277,15 @@ export async function verifyPaystackWebhook(
   return crypto.timingSafeEqual(expected, received);
 }
 
-export async function processPaystackWebhook(
-  payload: any
-) {
-  if (
-    payload?.event !==
-    "charge.success"
-  ) {
-    return {
-      processed: false
-    };
+export async function processPaystackWebhook(payload: any) {
+  if (payload?.event !== "charge.success") {
+    return { processed: false };
   }
 
-  const reference =
-    payload?.data?.reference;
+  const reference = payload?.data?.reference;
 
   if (!reference) {
-    throw new Error(
-      "Webhook payment reference is missing."
-    );
+    throw new Error("Webhook payment reference is missing.");
   }
 
   /* Admission fee paid before registration */
@@ -578,111 +384,55 @@ export async function processPaystackWebhook(
     return { processed: true };
   }
 
-  const payment =
-    await prisma.payment.findUnique({
-      where: {
-        reference
-      },
-      include: {
-        course: true,
-        student: true
-      }
-    });
+  const payment = await prisma.payment.findUnique({
+    where: { reference },
+    include: { course: true, student: true }
+  });
 
   if (!payment) {
-    throw new Error(
-      "Payment record not found."
-    );
+    throw new Error("Payment record not found.");
   }
 
-  if (
-    payment.status ===
-    "PAID"
-  ) {
-    return {
-      processed: true,
-      alreadyProcessed: true
-    };
+  if (payment.status === "PAID") {
+    return { processed: true, alreadyProcessed: true };
   }
 
-  const expectedAmount =
-    Math.round(
-      Number((payment as any).amount) * 100
-    );
+  const expectedAmount = Math.round(Number((payment as any).amount) * 100);
 
-  if (
-    payload.data.amount !==
-    expectedAmount ||
-    payload.data.currency !==
-    payment.currency
-  ) {
-    throw new Error(
-      "Webhook payment amount or currency mismatch."
-    );
+  if (payload.data.amount !== expectedAmount || payload.data.currency !== payment.currency) {
+    throw new Error("Webhook payment amount or currency mismatch.");
   }
 
-  await prisma.$transaction(
-    async (tx) => {
-      await tx.payment.update({
-        where: {
-          id: payment.id
-        },
-        data: {
-          status: "PAID"
-        } as any
-      });
+  await prisma.$transaction(async (tx) => {
+    await tx.payment.update({
+      where: { id: payment.id },
+      data: { status: "PAID" } as any
+    });
 
-      await tx.courseEnrollment.upsert({
-        where: {
-          studentId_courseId: {
-            studentId:
-              payment.studentId,
-            courseId:
-              payment.courseId
-          }
-        },
-        create: {
-          studentId:
-            payment.studentId,
-          courseId:
-            payment.courseId
-        },
-        update: {}
-      });
+    await tx.courseEnrollment.upsert({
+      where: { studentId_courseId: { studentId: payment.studentId, courseId: payment.courseId } },
+      create: { studentId: payment.studentId, courseId: payment.courseId },
+      update: {}
+    });
 
-      if (
-        payment.student.status ===
-        "APPROVED"
-      ) {
-        await tx.studentProfile.update({
-          where: {
-            id:
-              payment.studentId
-          },
-          data: {
-            status:
-              "ENROLLED"
-          }
-        });
-      }
-
-      await tx.notification.create({
-        data: {
-          userId:
-            payment.student.userId,
-          type: "SYSTEM",
-          title:
-            "Payment Successful",
-          message:
-            `Your payment for "${payment.course.title}" was successful. You are now enrolled in the course.`
-        } as any
+    if (payment.student.status === "APPROVED") {
+      await tx.studentProfile.update({
+        where: { id: payment.studentId },
+        data: { status: "ENROLLED" }
       });
     }
-  );
 
-  return {
-    processed: true
-  };
+    await tx.notification.create({
+      data: {
+        userId: payment.student.userId,
+        type: "SYSTEM",
+        title: "Payment Successful",
+        message: `Your payment for "${payment.course.title}" was successful. You are now enrolled in the course.`
+      } as any
+    });
+  });
+
+  return { processed: true };
 }
 
 /* ---------------- Admission fee (Paystack) ---------------- */
@@ -699,6 +449,7 @@ export async function initializeAdmissionPayment(userId: string, callbackUrl?: s
     throw new Error("Your admission fee has already been paid.");
   }
 
+  const email = payerEmail(student as any);
   const reference = `ADM-${Date.now()}-${crypto.randomBytes(4).toString("hex").toUpperCase()}`;
   await prisma.admissionFee.upsert({
     where: { studentId: student.id },
@@ -709,7 +460,7 @@ export async function initializeAdmissionPayment(userId: string, callbackUrl?: s
   const result = await paystackRequest<PaystackInitializeResponse>("/transaction/initialize", {
     method: "POST",
     body: JSON.stringify({
-      email: student.user.email,
+      email,
       amount: Math.round(ADMISSION_FEE_AMOUNT * 100),
       currency: "NGN",
       reference,
@@ -818,6 +569,7 @@ export async function initializeExamPayment(userId: string, sessionId: string, c
   const amount = Number(session.fee);
   if (amount <= 0) throw new Error("This exam has no fee. Open the registration page to continue.");
 
+  const email = payerEmail(student as any);
   const reference = `EXM-${Date.now()}-${crypto.randomBytes(4).toString("hex").toUpperCase()}`;
   await prisma.examRegistration.upsert({
     where: { examSessionId_studentId: { examSessionId: session.id, studentId: student.id } },
@@ -828,7 +580,7 @@ export async function initializeExamPayment(userId: string, sessionId: string, c
   const result = await paystackRequest<PaystackInitializeResponse>("/transaction/initialize", {
     method: "POST",
     body: JSON.stringify({
-      email: student.user.email,
+      email,
       amount: Math.round(amount * 100),
       currency: "NGN",
       reference,
@@ -885,6 +637,7 @@ export async function initializeTermPayment(userId: string, callbackUrl?: string
   });
   if (existing?.status === "PAID") throw new Error("Your fee for this quarter is already paid.");
 
+  const email = payerEmail(student as any);
   const reference = `TRM-${Date.now()}-${crypto.randomBytes(4).toString("hex").toUpperCase()}`;
   await prisma.termFee.upsert({
     where: { studentId_period: { studentId: student.id, period } },
@@ -895,7 +648,7 @@ export async function initializeTermPayment(userId: string, callbackUrl?: string
   const result = await paystackRequest<PaystackInitializeResponse>("/transaction/initialize", {
     method: "POST",
     body: JSON.stringify({
-      email: student.user.email,
+      email,
       amount: Math.round(amount * 100),
       currency: "NGN",
       reference,
