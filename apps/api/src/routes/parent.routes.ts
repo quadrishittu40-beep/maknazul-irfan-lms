@@ -28,6 +28,7 @@ router.get("/children", requireRole("PARENT"), async (req: any, res) => {
                 id: true,
                 status: true,
                 admissionFee: { select: { status: true, amount: true, reference: true } },
+                termFees: { select: { amount: true, status: true } },
                 enrollments: { select: { course: { select: { id: true, title: true } } } },
                 payments: {
                   orderBy: { createdAt: "desc" },
@@ -112,8 +113,14 @@ router.get("/children", requireRole("PARENT"), async (req: any, res) => {
         })),
         attendance: { held: held.length, attended },
         payments,
-        totalPaid: payments.filter((p) => p.status === "PAID").reduce((t, p) => t + p.amount, 0),
-        totalPending: payments.filter((p) => p.status === "PENDING").reduce((t, p) => t + p.amount, 0)
+        totalPaid:
+          payments.filter((p) => p.status === "PAID").reduce((t, p) => t + p.amount, 0) +
+          (sp?.termFees || []).filter((f) => f.status === "PAID").reduce((t, f) => t + Number(f.amount), 0) +
+          (sp?.admissionFee?.status === "PAID" ? Number(sp.admissionFee.amount) : 0),
+        totalPending:
+          payments.filter((p) => p.status === "PENDING").reduce((t, p) => t + p.amount, 0) +
+          (sp?.termFees || []).filter((f) => f.status === "PENDING").reduce((t, f) => t + Number(f.amount), 0) +
+          (sp?.admissionFee?.status === "PENDING" ? Number(sp.admissionFee.amount) : 0)
       });
     }
     return success(res, { children });
