@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<script src="/theme.js"></script>
+<link rel="manifest" href="/manifest.json">
+<meta name="theme-color" content="#064e3b">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Staff Payroll | MAKNAZUL IRFAN</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: Arial, sans-serif; background: #f5f8f6; color: #17251e; min-height: 100vh; padding-bottom: 90px; }
+  header { background: #064e3b; color: #fff; padding: 14px 4%; display: flex; align-items: center; justify-content: space-between; gap: 10px; position: sticky; top: 0; z-index: 20; }
+  header h1 { font-size: 17px; line-height: 1.2; }
+  header small { display: block; font-size: 12px; color: #d8efe4; font-weight: normal; }
+  header a { color: #fff; border: 1px solid #d4af37; border-radius: 20px; padding: 8px 14px; font-size: 13px; text-decoration: none; }
+  main { max-width: 900px; margin: 0 auto; padding: 16px 4%; }
+  select, input[type=text], input[type=number], input[type=month] { padding: 10px; border: 1px solid #cfd8d3; border-radius: 8px; font-size: 14px; background: #fff; color: #17251e; max-width: 100%; width: 100%; }
+  label { display: block; font-size: 12px; color: #5b6b64; margin: 8px 0 3px; }
+  .btn { display: inline-block; background: #064e3b; color: #fff; text-decoration: none; border: 0; border-radius: 8px; padding: 10px 14px; font-weight: bold; font-size: 13px; cursor: pointer; margin: 4px 6px 4px 0; }
+  .btn.alt { background: #fff; color: #064e3b; border: 1px solid #064e3b; }
+  .btn.red { background: #b91c1c; }
+  .btn[disabled] { opacity: .5; }
+  .tabs { display: flex; gap: 6px; margin-bottom: 12px; }
+  .tab { flex: 1; text-align: center; padding: 10px; border-radius: 8px; background: #e3ede8; color: #064e3b; font-weight: bold; font-size: 14px; cursor: pointer; border: 0; }
+  .tab.on { background: #064e3b; color: #fff; }
+  .panel { background: #fff; border-radius: 12px; padding: 14px; box-shadow: 0 3px 12px rgba(0,0,0,.05); margin-bottom: 14px; }
+  .panel h2 { font-size: 16px; color: #064e3b; margin-bottom: 8px; }
+  .row { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; padding: 10px 0; border-bottom: 1px solid #eef2ef; font-size: 14px; }
+  .row:last-child { border-bottom: 0; }
+  .row .sub { color: #5b6b64; font-size: 12px; grid-column: 1 / -1; }
+  .row b.amt { text-align: right; white-space: nowrap; }
+  .pill { display: inline-block; font-size: 11px; font-weight: bold; border-radius: 10px; padding: 2px 8px; }
+  .DRAFT { background: #e5e7eb; color: #374151; }
+  .SUBMITTED { background: #fef3c7; color: #92400e; }
+  .APPROVED { background: #dbeafe; color: #1e40af; }
+  .PAID { background: #d1fae5; color: #065f46; }
+  .PENDING { background: #fef3c7; color: #92400e; }
+  .msg { font-size: 13px; margin: 6px 0; min-height: 18px; }
+  .empty { color: #5b6b64; font-size: 14px; padding: 12px 0; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .staff { border-bottom: 1px solid #eef2ef; padding: 12px 0; }
+  .staff:last-child { border-bottom: 0; }
+  .staff h3 { font-size: 15px; color: #17251e; }
+  .staff small { color: #5b6b64; }
+  .warnbox { background: #fef3c7; color: #92400e; border-radius: 8px; padding: 10px; font-size: 13px; margin-bottom: 10px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Staff Payroll<small id="who">MAKNAZUL IRFAN ACADEMY</small></h1>
+  <a id="backLink" href="bursar.html">Back</a>
+</header>
+<main>
+  <div class="msg" id="msg"></div>
+  <div class="tabs">
+    <button type="button" class="tab on" id="tabRuns">Payrolls</button>
+    <button type="button" class="tab" id="tabStaff">Staff salaries</button>
+  </div>
+
+  <div id="runsView">
+    <div class="panel" id="listPanel">
+      <h2>Monthly payroll</h2>
+      <label for="newPeriod">Month</label>
+      <input type="month" id="newPeriod">
+      <button type="button" class="btn" id="prepBtn" style="margin-top:10px">Prepare payroll for this month</button>
+      <div id="runList" style="margin-top:8px"><div class="empty">Loading...</div></div>
+    </div>
+    <div class="panel" id="detailPanel" hidden></div>
+  </div>
+
+  <div id="staffView" hidden>
+    <div class="panel">
+      <h2>Salary and bank details</h2>
+      <div class="msg" style="color:#5b6b64">Set each staff member's monthly salary. Only staff with a salary above zero enter the payroll.</div>
+      <div id="staffList"><div class="empty">Loading...</div></div>
+    </div>
+  </div>
+</main>
+
+<script>
+(function () {
+  "use strict";
+  var API = "/api/payroll";
+  var me = null, openId = null;
+  var $ = function (id) { return document.getElementById(id); };
+  function esc(t) { return String(t == null ? "" : t).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+  function naira(n) { return "₦" + Math.round(Number(n) || 0).toLocaleString("en-NG"); }
+  function note(t, bad) { var m = $("msg"); m.textContent = t || ""; m.style.color = bad ? "#b91c1c" : "#047857"; if (t) window.scrollTo(0, 0); }
+  var STATUS = { DRAFT: "Draft", SUBMITTED: "Waiting for admin", APPROVED: "Approved", PAID: "Paid" };
+
+  function call(method, path, body) {
+    return fetch(API + path, {
+      method: method, credentials: "include",
+      headers: body ? { "Content-Type": "application/json" } : undefined,
+      body: body ? JSON.stringify(body) : undefined
+    }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) {
+        if (r.status === 401) { location.href = "staff-login.html"; throw new Error("Please log in."); }
+        if (!r.ok || j.success === false) throw new Error(j.message || "Request failed");
+        return j.data || j;
+      });
+    });
+  }
+
+  /* ---------- runs ---------- */
+  function loadRuns() {
+    call("GET", "/runs").then(function (d) {
+      if (!$("newPeriod").value) $("newPeriod").value = d.currentPeriod;
+      var box = $("runList");
+      if (!d.runs.length) { box.innerHTML = '<div class="empty">No payroll yet. Set the salaries, then prepare the first one.</div>'; return; }
+      box.innerHTML = d.runs.map(function (r) {
+        return '<div class="row" style="cursor:pointer" data-id="' + esc(r.id) + '"><div><b>' + esc(r.label) + '</b> <span class="pill ' + esc(r.status) + '">' + esc(STATUS[r.status] || r.status) + '</span></div>' +
+          '<b class="amt">' + naira(r.total) + '</b><div class="sub">' + r.count + ' staff, ' + r.paidCount + ' paid</div></div>';
+      }).join("");
+      Array.prototype.forEach.call(box.querySelectorAll(".row"), function (el) { el.onclick = function () { openRun(el.getAttribute("data-id")); }; });
+    }).catch(function (e) { $("runList").innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; });
+  }
+
+  $("prepBtn").onclick = function () {
+    var p = $("newPeriod").value;
+    if (!p) { note("Choose a month first.", true); return; }
+    var b = this; b.disabled = true; note("Preparing...");
+    call("POST", "/runs", { period: p }).then(function (d) { note("Payroll prepared. Check each line, then send it for approval."); loadRuns(); showRun(d.run); })
+      .catch(function (e) { note(e.message, true); }).then(function () { b.disabled = false; });
+  };
+
+  function openRun(id) {
+    call("GET", "/runs/" + encodeURIComponent(id)).then(function (d) { showRun(d.run); }).catch(function (e) { note(e.message, true); });
+  }
+
+  function act(path, okMsg, method) {
+    note("Please wait...");
+    return call(method || "POST", path, arguments[3]).then(function (d) {
+      note(okMsg(d)); loadRuns(); if (openId) openRun(openId); return d;
+    }).catch(function (e) { note(e.message, true); });
+  }
+
+  function showRun(run) {
+    openId = run.id;
+    var isAdmin = me && me.role === "ADMIN";
+    var draft = run.status === "DRAFT";
+    var h = '<h2>' + esc(run.label) + ' <span class="pill ' + esc(run.status) + '">' + esc(STATUS[run.status] || run.status) + '</span></h2>';
+    h += '<div class="msg" style="color:#334">' + run.count + ' staff. Total net pay: <b>' + naira(run.total) + '</b></div>';
+    if (run.note && draft) h += '<div class="warnbox">Admin note: ' + esc(run.note) + '</div>';
+    h += '<div>';
+    h += '<a class="btn alt" target="_blank" href="' + API + '/runs/' + esc(run.id) + '/sheet.pdf">Payroll sheet (PDF)</a>';
+    h += '<a class="btn alt" href="' + API + '/runs/' + esc(run.id) + '/transfers.csv">Bank transfer list</a>';
+    h += '</div><div id="lines" style="margin-top:8px">';
+    run.lines.forEach(function (l) {
+      h += '<div class="staff" data-line="' + esc(l.id) + '"><h3>' + esc(l.staffName) + ' <small>(' + esc(l.staffRole.toLowerCase()) + ')</small> <span class="pill ' + esc(l.status) + '">' + (l.status === "PAID" ? "Paid" : "Not paid") + '</span></h3>' +
+        '<small>Basic ' + naira(l.basic) + ' + allowances ' + naira(l.allowances) + '</small><br>';
+      if (draft) {
+        h += '<div class="grid2"><div><label>Bonus</label><input type="number" min="0" inputmode="numeric" class="fBonus" value="' + l.bonus + '"></div>' +
+          '<div><label>Deduction</label><input type="number" min="0" inputmode="numeric" class="fDed" value="' + l.deductions + '"></div></div>' +
+          '<label>Reason (shown on payslip)</label><input type="text" class="fNote" maxlength="120" value="' + esc(l.note || "") + '">';
+      } else if (l.bonus || l.deductions) {
+        h += '<small>Bonus ' + naira(l.bonus) + ', deduction ' + naira(l.deductions) + (l.note ? " (" + esc(l.note) + ")" : "") + '</small><br>';
+      }
+      h += '<div style="margin-top:4px"><b>Net pay: <span class="net">' + naira(l.net) + '</span></b></div>';
+      h += '<small>' + (l.bankName ? esc(l.bankName) + ", " + esc(l.accountNumber || "") + ", " + esc(l.accountName || "") : '<span style="color:#b91c1c">No bank details yet. Add them under Staff salaries.</span>') + '</small>';
+      if (run.status === "APPROVED" && l.status !== "PAID") h += '<div><button type="button" class="btn payBtn">Mark as paid</button></div>';
+      if (l.status === "PAID") h += '<div><a class="btn alt" target="_blank" href="' + API + '/lines/' + esc(l.id) + '/payslip.pdf">Payslip (PDF)</a>' + (l.reference ? ' <small>Ref: ' + esc(l.reference) + '</small>' : '') + '</div>';
+      h += '</div>';
+    });
+    h += '</div><div style="margin-top:10px">';
+    if (draft) {
+      h += '<button type="button" class="btn" id="subBtn">Send to admin for approval</button><button type="button" class="btn red" id="delBtn">Delete this payroll</button>';
+    }
+    if (run.status === "SUBMITTED") {
+      h += isAdmin ? '<button type="button" class="btn" id="appBtn">Approve payroll</button><button type="button" class="btn red" id="rejBtn">Send back</button>' :
+        '<div class="warnbox">Waiting for the admin to approve.</div>';
+    }
+    if (run.status === "APPROVED") {
+      h += '<button type="button" class="btn" id="allBtn">Mark all as paid</button>';
+      if (isAdmin) h += '<button type="button" class="btn red" id="rejBtn">Send back</button>';
+      h += '<div class="msg" style="color:#5b6b64">Pay the staff from your bank first (use the bank transfer list), then mark them as paid. Each staff member then gets the payslip by email.</div>';
+    }
+    h += '<button type="button" class="btn alt" id="closeBtn">Close</button></div>';
+    var p = $("detailPanel"); p.innerHTML = h; p.hidden = false; p.scrollIntoView();
+
+    Array.prototype.forEach.call(p.querySelectorAll(".staff"), function (el) {
+      var id = el.getAttribute("data-line");
+      if (draft) {
+        var save = function () {
+          call("PATCH", "/runs/" + run.id + "/lines/" + id, {
+            bonus: Number(el.querySelector(".fBonus").value) || 0, deductions: Number(el.querySelector(".fDed").value) || 0, note: el.querySelector(".fNote").value
+          }).then(function (d) {
+            d.run.lines.forEach(function (x) { if (x.id === id) el.querySelector(".net").textContent = naira(x.net); });
+            note("Saved.");
+          }).catch(function (e) { note(e.message, true); });
+        };
+        ["fBonus", "fDed", "fNote"].forEach(function (c) { el.querySelector("." + c).addEventListener("change", save); });
+      }
+      var pb = el.querySelector(".payBtn");
+      if (pb) pb.onclick = function () {
+        var ref = window.prompt("Bank transfer reference (optional):", "");
+        if (ref === null) return;
+        act("/runs/" + run.id + "/lines/" + id + "/paid", function (d) { return d.emailed ? "Marked as paid. Payslip emailed." : "Marked as paid."; }, "POST", { reference: ref });
+      };
+    });
+    function on(id, fn) { var b = $(id); if (b) b.onclick = fn; }
+    on("subBtn", function () { act("/runs/" + run.id + "/submit", function () { return "Sent to the admin for approval."; }); });
+    on("delBtn", function () { if (window.confirm("Delete this draft payroll?")) call("DELETE", "/runs/" + run.id).then(function () { $("detailPanel").hidden = true; openId = null; note("Deleted."); loadRuns(); }).catch(function (e) { note(e.message, true); }); });
+    on("appBtn", function () { if (window.confirm("Approve the payroll of " + naira(run.total) + "?")) act("/runs/" + run.id + "/approve", function () { return "Payroll approved. The bursar can now pay the staff."; }); });
+    on("rejBtn", function () { var t = window.prompt("What should the bursar correct?", ""); if (t === null) return; act("/runs/" + run.id + "/reject", function () { return "Sent back to the bursar."; }, "POST", { note: t }); });
+    on("allBtn", function () { if (window.confirm("Mark every staff salary as paid and email the payslips?")) act("/runs/" + run.id + "/pay-all", function (d) { return d.paid + " salaries marked as paid, " + d.emailed + " payslips emailed."; }); });
+    on("closeBtn", function () { $("detailPanel").hidden = true; openId = null; });
+  }
+
+  /* ---------- staff salaries ---------- */
+  function loadStaff() {
+    call("GET", "/staff").then(function (d) {
+      var box = $("staffList");
+      if (!d.staff.length) { box.innerHTML = '<div class="empty">No staff accounts yet.</div>'; return; }
+      box.innerHTML = d.staff.map(function (s) {
+        return '<div class="staff" data-user="' + esc(s.userId) + '"><h3>' + esc(s.name) + ' <small>(' + esc(s.role.toLowerCase()) + ')</small></h3><small>' + esc(s.email) + '</small>' +
+          '<div class="grid2"><div><label>Monthly basic salary</label><input type="number" min="0" inputmode="numeric" class="sBasic" value="' + s.basicSalary + '"></div>' +
+          '<div><label>Monthly allowances</label><input type="number" min="0" inputmode="numeric" class="sAllow" value="' + s.allowances + '"></div></div>' +
+          '<div class="grid2"><div><label>Bank</label><input type="text" class="sBank" maxlength="80" value="' + esc(s.bankName) + '"></div>' +
+          '<div><label>Account number</label><input type="text" inputmode="numeric" class="sAcc" maxlength="10" value="' + esc(s.accountNumber) + '"></div></div>' +
+          '<label>Account name</label><input type="text" class="sName" maxlength="120" value="' + esc(s.accountName) + '">' +
+          '<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" class="sActive" style="width:auto"' + (s.active ? " checked" : "") + '> Include in payroll</label>' +
+          '<button type="button" class="btn sSave">Save</button></div>';
+      }).join("");
+      Array.prototype.forEach.call(box.querySelectorAll(".staff"), function (el) {
+        el.querySelector(".sSave").onclick = function () {
+          var b = this; b.disabled = true;
+          call("PUT", "/staff/" + encodeURIComponent(el.getAttribute("data-user")), {
+            basicSalary: Number(el.querySelector(".sBasic").value) || 0,
+            allowances: Number(el.querySelector(".sAllow").value) || 0,
+            bankName: el.querySelector(".sBank").value,
+            accountNumber: el.querySelector(".sAcc").value.trim(),
+            accountName: el.querySelector(".sName").value,
+            active: el.querySelector(".sActive").checked
+          }).then(function () { note("Saved."); }).catch(function (e) { note(e.message, true); }).then(function () { b.disabled = false; });
+        };
+      });
+    }).catch(function (e) { $("staffList").innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; });
+  }
+
+  $("tabRuns").onclick = function () { $("tabRuns").classList.add("on"); $("tabStaff").classList.remove("on"); $("runsView").hidden = false; $("staffView").hidden = true; };
+  $("tabStaff").onclick = function () { $("tabStaff").classList.add("on"); $("tabRuns").classList.remove("on"); $("runsView").hidden = true; $("staffView").hidden = false; loadStaff(); };
+
+  fetch("/api/auth/me", { credentials: "include" }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
+    var u = j && (j.data && (j.data.user || j.data) || j.user);
+    if (!u || (u.role !== "BURSAR" && u.role !== "ADMIN")) { location.href = "staff-login.html"; return; }
+    me = u;
+    $("who").textContent = (u.firstName || "") + " " + (u.lastName || "") + (u.role === "ADMIN" ? " (admin)" : " (bursar)");
+    $("backLink").href = u.role === "ADMIN" ? "admin.html" : "bursar.html";
+    loadRuns();
+  }).catch(function () { location.href = "staff-login.html"; });
+})();
+</script>
+</body>
+</html>
