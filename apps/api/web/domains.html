@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<script src="/theme.js"></script>
+<link rel="manifest" href="/manifest.json">
+<meta name="theme-color" content="#064e3b">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Behaviour & Skills | MAKNAZUL IRFAN</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: Arial, sans-serif; background: #f5f8f6; color: #17251e; min-height: 100vh; padding-bottom: 90px; }
+  header { background: #064e3b; color: #fff; padding: 14px 4%; display: flex; align-items: center; justify-content: space-between; gap: 10px; position: sticky; top: 0; z-index: 20; }
+  header h1 { font-size: 17px; line-height: 1.2; }
+  header small { display: block; font-size: 12px; color: #d8efe4; font-weight: normal; }
+  header a { color: #fff; border: 1px solid #d4af37; border-radius: 20px; padding: 8px 14px; font-size: 13px; text-decoration: none; }
+  main { max-width: 760px; margin: 0 auto; padding: 16px 4%; }
+  select, input[type=search] { padding: 10px; border: 1px solid #cfd8d3; border-radius: 8px; font-size: 14px; background: #fff; color: #17251e; width: 100%; }
+  label { display: block; font-size: 12px; color: #5b6b64; margin: 8px 0 3px; }
+  .btn { display: inline-block; background: #064e3b; color: #fff; border: 0; border-radius: 8px; padding: 11px 16px; font-weight: bold; font-size: 14px; cursor: pointer; margin: 6px 6px 0 0; }
+  .btn.alt { background: #fff; color: #064e3b; border: 1px solid #064e3b; }
+  .btn[disabled] { opacity: .5; }
+  .panel { background: #fff; border-radius: 12px; padding: 14px; box-shadow: 0 3px 12px rgba(0,0,0,.05); margin-bottom: 14px; }
+  .panel h2 { font-size: 16px; color: #064e3b; margin-bottom: 6px; }
+  .panel h3 { font-size: 14px; color: #064e3b; margin: 14px 0 4px; padding-bottom: 4px; border-bottom: 2px solid #d4af37; }
+  .stu { padding: 10px 4px; border-bottom: 1px solid #eef2ef; cursor: pointer; font-size: 14px; }
+  .stu:last-child { border-bottom: 0; }
+  .stu small { display: block; color: #5b6b64; font-size: 12px; }
+  .stu:active { background: #eef6f1; }
+  .trait { padding: 10px 0; border-bottom: 1px solid #eef2ef; }
+  .trait:last-child { border-bottom: 0; }
+  .trait b { font-size: 14px; display: block; margin-bottom: 6px; }
+  .dots { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .dot { width: 44px; height: 44px; border-radius: 50%; border: 2px solid #b8c4bd; background: #fff; font-size: 16px; font-weight: bold; color: #5b6b64; cursor: pointer; }
+  .dot.on { background: #064e3b; border-color: #064e3b; color: #fff; }
+  .clr { background: none; border: 0; color: #b91c1c; font-size: 12px; text-decoration: underline; cursor: pointer; padding: 8px; }
+  .key { font-size: 12px; color: #5b6b64; margin: 4px 0 8px; line-height: 1.6; }
+  .msg { font-size: 13px; margin: 6px 0; min-height: 18px; }
+  .empty { color: #5b6b64; font-size: 14px; padding: 12px 0; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Behaviour & Skills<small id="who">Report card ratings</small></h1>
+  <a id="backLink" href="teacher.html">Back</a>
+</header>
+<main>
+  <div class="msg" id="msg"></div>
+
+  <div class="panel" id="pickPanel">
+    <h2>Choose a student</h2>
+    <input type="search" id="q" placeholder="Search by name or student ID">
+    <div id="stuList"><div class="empty">Loading...</div></div>
+  </div>
+
+  <div class="panel" id="ratePanel" hidden>
+    <h2 id="stuName"></h2>
+    <div class="key">Cognitive domain (academic results) comes from the tests automatically. Rate the other two domains here. Tap a number: 5 Excellent, 4 Very Good, 3 Good, 2 Fair, 1 Poor.</div>
+    <label for="period">Quarter</label>
+    <select id="period"></select>
+    <div id="traits"></div>
+    <button type="button" class="btn" id="saveBtn">Save ratings</button>
+    <button type="button" class="btn alt" id="backBtn">Choose another student</button>
+  </div>
+</main>
+
+<script>
+(function () {
+  "use strict";
+  var API = "/api/domains";
+  var cur = null, ratings = {}, timer = null;
+  var $ = function (id) { return document.getElementById(id); };
+  function esc(t) { return String(t == null ? "" : t).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+  function note(t, bad) { var m = $("msg"); m.textContent = t || ""; m.style.color = bad ? "#b91c1c" : "#047857"; if (t) window.scrollTo(0, 0); }
+
+  function call(method, path, body) {
+    return fetch(API + path, {
+      method: method, credentials: "include",
+      headers: body ? { "Content-Type": "application/json" } : undefined,
+      body: body ? JSON.stringify(body) : undefined
+    }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) {
+        if (r.status === 401) { location.href = "staff-login.html"; throw new Error("Please log in."); }
+        if (!r.ok || j.success === false) throw new Error(j.message || "Request failed");
+        return j.data || j;
+      });
+    });
+  }
+
+  /* last 4 quarters, newest first */
+  (function () {
+    var d = new Date(Date.now() + 3600000), y = d.getUTCFullYear(), q = Math.floor(d.getUTCMonth() / 3) + 1, sel = $("period");
+    for (var k = 0; k < 4; k++) {
+      var o = document.createElement("option");
+      o.value = y + "-Q" + q; o.textContent = "Quarter " + q + ", " + y;
+      sel.appendChild(o);
+      q--; if (q < 1) { q = 4; y--; }
+    }
+  })();
+
+  function loadStudents() {
+    call("GET", "/students?q=" + encodeURIComponent($("q").value.trim())).then(function (d) {
+      var box = $("stuList");
+      if (!d.students.length) { box.innerHTML = '<div class="empty">No students found.</div>'; return; }
+      box.innerHTML = d.students.map(function (s, i) {
+        return '<div class="stu" data-i="' + i + '">' + esc(s.name) + '<small>' + esc(s.idNumber || "") + (s.level ? " - " + esc(s.level) : "") + '</small></div>';
+      }).join("");
+      Array.prototype.forEach.call(box.querySelectorAll(".stu"), function (el) {
+        el.onclick = function () { openStudent(d.students[Number(el.getAttribute("data-i"))]); };
+      });
+    }).catch(function (e) { $("stuList").innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; });
+  }
+
+  function openStudent(s) {
+    cur = s; $("stuName").textContent = s.name + (s.idNumber ? " (" + s.idNumber + ")" : "");
+    $("pickPanel").hidden = true; $("ratePanel").hidden = false; note("");
+    loadRatings();
+  }
+
+  function loadRatings() {
+    $("traits").innerHTML = '<div class="empty">Loading...</div>';
+    call("GET", "/student/" + encodeURIComponent(cur.userId) + "?period=" + encodeURIComponent($("period").value)).then(function (d) {
+      ratings = {};
+      var h = "";
+      function group(title, list) {
+        h += "<h3>" + esc(title) + "</h3>";
+        list.forEach(function (t) {
+          ratings[t.trait] = t.rating;
+          h += '<div class="trait" data-trait="' + esc(t.trait) + '"><b>' + esc(t.trait) + '</b><div class="dots">';
+          for (var n = 1; n <= 5; n++) h += '<button type="button" class="dot' + (t.rating === n ? " on" : "") + '" data-n="' + n + '" aria-label="' + n + '">' + n + "</button>";
+          h += '<button type="button" class="clr">clear</button></div></div>';
+        });
+      }
+      group("Affective domain (behaviour)", d.affective);
+      group("Psychomotor domain (skills)", d.psychomotor);
+      $("traits").innerHTML = h;
+      Array.prototype.forEach.call($("traits").querySelectorAll(".trait"), function (el) {
+        var tr = el.getAttribute("data-trait");
+        function paint() { Array.prototype.forEach.call(el.querySelectorAll(".dot"), function (b) { b.classList.toggle("on", Number(b.getAttribute("data-n")) === ratings[tr]); }); }
+        Array.prototype.forEach.call(el.querySelectorAll(".dot"), function (b) { b.onclick = function () { ratings[tr] = Number(b.getAttribute("data-n")); paint(); }; });
+        el.querySelector(".clr").onclick = function () { ratings[tr] = 0; paint(); };
+      });
+    }).catch(function (e) { $("traits").innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; });
+  }
+
+  $("period").addEventListener("change", function () { if (cur) loadRatings(); });
+  $("q").addEventListener("input", function () { clearTimeout(timer); timer = setTimeout(loadStudents, 350); });
+  $("backBtn").onclick = function () { cur = null; $("ratePanel").hidden = true; $("pickPanel").hidden = false; note(""); };
+  $("saveBtn").onclick = function () {
+    var b = this; b.disabled = true; note("Saving...");
+    call("PUT", "/student/" + encodeURIComponent(cur.userId), { period: $("period").value, ratings: ratings })
+      .then(function () { note("Saved. The ratings will show on the report card."); })
+      .catch(function (e) { note(e.message, true); })
+      .then(function () { b.disabled = false; });
+  };
+
+  fetch("/api/auth/me", { credentials: "include" }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
+    var u = j && (j.data && (j.data.user || j.data) || j.user);
+    if (!u || (u.role !== "TEACHER" && u.role !== "ADMIN")) { location.href = "staff-login.html"; return; }
+    $("backLink").href = u.role === "ADMIN" ? "admin.html" : "teacher.html";
+    $("who").textContent = (u.firstName || "") + " " + (u.lastName || "");
+    loadStudents();
+  }).catch(function () { location.href = "staff-login.html"; });
+})();
+</script>
+</body>
+</html>
