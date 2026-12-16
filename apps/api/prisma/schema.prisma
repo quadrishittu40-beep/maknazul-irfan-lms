@@ -1309,3 +1309,103 @@ model FeeReminderLog {
 
   @@index([studentId, period])
 }
+
+
+// ============================================================
+// STAFF PAYROLL
+// ============================================================
+
+/* Salary and bank details of one staff member */
+model StaffPay {
+  id String @id @default(cuid())
+
+  userId String @unique
+
+  basicSalary Decimal @default(0) @db.Decimal(12, 2)
+
+  allowances Decimal @default(0) @db.Decimal(12, 2)
+
+  bankName String?
+
+  accountNumber String?
+
+  accountName String?
+
+  active Boolean @default(true)
+
+  note String?
+
+  createdAt DateTime @default(now())
+
+  updatedAt DateTime @updatedAt
+}
+
+/* One month's payroll. DRAFT -> SUBMITTED -> APPROVED -> PAID */
+model PayrollRun {
+  id String @id @default(cuid())
+
+  period String @unique
+
+  status String @default("DRAFT")
+
+  preparedById String?
+
+  approvedById String?
+
+  approvedAt DateTime?
+
+  paidAt DateTime?
+
+  note String?
+
+  lines PayrollLine[]
+
+  createdAt DateTime @default(now())
+
+  updatedAt DateTime @updatedAt
+}
+
+model PayrollLine {
+  id String @id @default(cuid())
+
+  runId String
+
+  run PayrollRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  userId String
+
+  staffName String
+
+  staffRole String
+
+  email String
+
+  basic Decimal @db.Decimal(12, 2)
+
+  allowances Decimal @default(0) @db.Decimal(12, 2)
+
+  bonus Decimal @default(0) @db.Decimal(12, 2)
+
+  deductions Decimal @default(0) @db.Decimal(12, 2)
+
+  net Decimal @db.Decimal(12, 2)
+
+  bankName String?
+
+  accountNumber String?
+
+  accountName String?
+
+  note String?
+
+  status String @default("PENDING")
+
+  paidAt DateTime?
+
+  reference String?
+
+  createdAt DateTime @default(now())
+
+  @@unique([runId, userId])
+  @@index([userId])
+}
