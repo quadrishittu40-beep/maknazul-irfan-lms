@@ -11,6 +11,7 @@ import crypto from "crypto";
 import { env } from "../config/env";
 import { ensureMatricNumber } from "../services/matric.service";
 import { feeForLevel, currentPeriod, periodInfo } from "../services/termfee.service";
+import { loadDomains, RATING_LABELS } from "../services/domain.service";
 
 const GREEN = "#064e3b";
 const GOLD = "#b8932a";
@@ -1057,6 +1058,39 @@ export async function reportCardPdf(req: AuthenticatedRequest, res: Response) {
     }
     const attendPct = heldCount ? (attendedCount / heldCount) * 100 : null;
 
+    // affective (behaviour) and psychomotor (skills) ratings
+    let domains: any = null;
+    try {
+      const qp = String((req.query as any)?.period || "");
+      domains = await loadDomains(targetId, /^\d{4}-Q[1-4]$/.test(qp) ? qp : null, currentPeriod().period);
+    } catch (e) {
+      console.error("report card domains skipped:", e);
+    }
+
+    // class teacher: the teacher who rated this student's behaviour and skills, else the teacher of the student's course
+    let classTeacher = "";
+    try {
+      const rated = await prisma.domainRating.findMany({
+        where: { studentUserId: targetId, ...(domains ? { period: domains.period } : {}) },
+        orderBy: { updatedAt: "desc" }, select: { updatedById: true }, take: 30
+      });
+      const ids = Array.from(new Set(rated.map((r) => r.updatedById).filter(Boolean))) as string[];
+      if (ids.length) {
+        const ts = await prisma.user.findMany({ where: { id: { in: ids }, role: "TEACHER" as any }, select: { id: true, firstName: true, lastName: true } });
+        const first = ids.map((id) => ts.find((t) => t.id === id)).find(Boolean);
+        if (first) classTeacher = `${first.firstName} ${first.lastName}`.trim();
+      }
+      if (!classTeacher) {
+        const cids = Array.from(byCourse.keys()).filter((k) => k !== "none");
+        if (cids.length) {
+          const c = await prisma.course.findFirst({ where: { id: { in: cids }, teacherId: { not: null } }, select: { teacher: { select: { firstName: true, lastName: true } } } });
+          if (c?.teacher) classTeacher = `${c.teacher.firstName} ${c.teacher.lastName}`.trim();
+        }
+      }
+    } catch (e) {
+      console.error("report card class teacher skipped:", e);
+    }
+
     const doc = startPdf(res, `Report_Card_${card.name}`);
     const w = doc.page.width;
     const h = doc.page.height;
@@ -1123,9 +1157,22 @@ export async function reportCardPdf(req: AuthenticatedRequest, res: Response) {
       doc.fillColor(i === 3 ? "#ffffff" : GREEN).font("Serif-Bold").fontSize(19).text(v, bx, by + 22, { width: bw, align: "center", lineBreak: false });
     });
 
-    // course results table
+    // layout budget: the footer starts at fy, so the course rows shrink to leave room for the domains and remark
+    const fyTop = h - 212;
+    const ROW_H = 15;
+    const ATT_H = 26;
+    const DOM_H = 120;
+    const REM_H = 46;
     let y = by + 72;
-    doc.font("Body-Bold").fontSize(11).fillColor(GREEN).text("ACADEMIC RESULTS BY COURSE", 50, y);
+    const rowsTop = y + 42;
+    const maxRows = Math.max(2, Math.min(8, Math.floor((fyTop - 12 - rowsTop - ATT_H - DOM_H - REM_H) / ROW_H)));
+
+    // COGNITIVE DOMAIN: course results table
+    const shownRows = rows.slice(0, maxRows);
+    doc.font("Body-Bold").fontSize(11).fillColor(GREEN).text("COGNITIVE DOMAIN: ACADEMIC RESULTS", 50, y, { lineBreak: false });
+    if (rows.length > shownRows.length) {
+      doc.font("Body").fontSize(8).fillColor(GREY).text(`(top ${shownRows.length} of ${rows.length} courses)`, 330, y + 2, { width: 220, align: "right", lineBreak: false });
+    }
     y += 20;
     const cols = [
       { t: "Course", x: 50, w: 170 },
@@ -1142,10 +1189,10 @@ export async function reportCardPdf(req: AuthenticatedRequest, res: Response) {
     y += 22;
     if (!rows.length) {
       doc.font("Body").fontSize(10).fillColor(GREY).text("No submitted tests yet.", 53, y);
-      y += 20;
+      y += ROW_H;
     }
-    rows.slice(0, 8).forEach((r, i) => {
-      if (i % 2 === 0) doc.rect(50, y - 3, 500, 18).fill("#f3f7f5");
+    shownRows.forEach((r, i) => {
+      if (i % 2 === 0) doc.rect(50, y - 3, 500, ROW_H).fill("#f3f7f5");
       doc.fillColor("#111111").font("Body").fontSize(9);
       doc.text(r.title, cols[0].x + 3, y, { width: cols[0].w - 6, height: 12, ellipsis: true, lineBreak: false });
       doc.text(String(r.taken), cols[1].x + 3, y, { width: cols[1].w, lineBreak: false });
@@ -1156,25 +1203,56 @@ export async function reportCardPdf(req: AuthenticatedRequest, res: Response) {
         .text(r.grade, cols[5].x + 3, y, { width: cols[5].w, lineBreak: false });
       doc.font("Body").fillColor("#111111")
         .text(r.position, cols[6].x + 3, y, { width: cols[6].w, lineBreak: false });
-      y += 20;
+      y += ROW_H;
     });
 
     // attendance line
-    y += 10;
-    doc.font("Body-Bold").fontSize(11).fillColor(GREEN).text("LIVE CLASS ATTENDANCE", 50, y);
-    doc.font("Body").fontSize(10).fillColor("#111111").text(
+    y += 8;
+    doc.font("Body-Bold").fontSize(10).fillColor(GREEN).text("LIVE CLASS ATTENDANCE", 50, y, { width: 160, lineBreak: false });
+    doc.font("Body").fontSize(9).fillColor("#111111").text(
       heldCount
         ? `Attended ${attendedCount} of ${heldCount} live classes held (${attendPct!.toFixed(0)}%).`
-        : "No live classes have been held for the courses this student is enrolled in.",
-      50, y + 16, { width: 500 }
+        : "No live classes held yet for the enrolled courses.",
+      212, y + 1, { width: 338, lineBreak: false, ellipsis: true }
     );
-    y += 44;
+    y += 22;
+
+    // AFFECTIVE and PSYCHOMOTOR domains
+    if (domains) {
+      doc.font("Body-Bold").fontSize(10.5).fillColor(GREEN).text("AFFECTIVE & PSYCHOMOTOR DOMAINS", 50, y, { width: 240, lineBreak: false });
+      const keyText = `${periodInfo(domains.period).label.replace(/ \(.*\)$/, "")}   |   5 ${RATING_LABELS[5]}  4 ${RATING_LABELS[4]}  3 ${RATING_LABELS[3]}  2 ${RATING_LABELS[2]}  1 ${RATING_LABELS[1]}`;
+      doc.font("Body").fontSize(7).fillColor(GREY).text(keyText, 250, y + 3, { width: 300, align: "right", lineBreak: false });
+      y += 17;
+      const blocks: Array<{ x: number; title: string; rows: Array<{ trait: string; rating: number }> }> = [
+        { x: 50, title: "Affective (Behaviour)", rows: domains.affective },
+        { x: 305, title: "Psychomotor (Skills)", rows: domains.psychomotor }
+      ];
+      blocks.forEach((b) => {
+        doc.rect(b.x, y - 2, 245, 15).fill("#e8f3ee");
+        doc.fillColor(GREEN).font("Body-Bold").fontSize(8.5).text(b.title, b.x + 5, y + 1, { width: 235, lineBreak: false });
+        let ry = y + 18;
+        b.rows.forEach((r) => {
+          doc.fillColor("#111111").font("Body").fontSize(8).text(r.trait, b.x + 5, ry, { width: 168, lineBreak: false, ellipsis: true });
+          for (let k = 1; k <= 5; k++) {
+            const cx = b.x + 182 + (k - 1) * 11;
+            if (k <= r.rating) doc.circle(cx, ry + 4.5, 3.4).fill(GREEN);
+            else doc.circle(cx, ry + 4.5, 3.4).lineWidth(0.7).strokeColor("#b8c4bd").stroke();
+          }
+          ry += 12.5;
+        });
+      });
+      y += 18 + 6 * 12.5 + 6;
+      if (!domains.hasAny) {
+        doc.font("Body").fontSize(7).fillColor(GREY).text("Behaviour and skills have not been rated yet for this quarter.", 50, y - 8, { width: 500, lineBreak: false });
+        y += 4;
+      }
+    }
 
     // remark box
-    doc.font("Body-Bold").fontSize(11).fillColor(GREEN).text("REMARK", 50, y);
-    doc.roundedRect(50, y + 16, 500, 44, 6).lineWidth(0.8).strokeColor(GOLD).stroke();
-    doc.font("Body").fontSize(10).fillColor("#111111")
-      .text(remarkFor(overall, attempts.length > 0), 60, y + 26, { width: 480 });
+    doc.font("Body-Bold").fontSize(10.5).fillColor(GREEN).text("REMARK", 50, y, { lineBreak: false });
+    doc.roundedRect(50, y + 14, 500, 30, 6).lineWidth(0.8).strokeColor(GOLD).stroke();
+    doc.font("Body").fontSize(9).fillColor("#111111")
+      .text(remarkFor(overall, attempts.length > 0), 58, y + 20, { width: 484, height: 20 });
 
     // footer: QR, barcode, signatures, seal
     const fy = h - 212;
@@ -1199,6 +1277,10 @@ export async function reportCardPdf(req: AuthenticatedRequest, res: Response) {
     drawBarcode(doc, card.idNumber, 50, fy + 118, 160, 26);
 
     // class teacher line
+    doc.lineWidth(0.8).strokeColor(GREEN);
+    if (classTeacher) {
+      doc.fillColor("#111111").font("Body-Bold").fontSize(8.5).text(classTeacher, 195, fy + 58, { width: 160, align: "center", lineBreak: false, ellipsis: true });
+    }
     doc.lineWidth(0.8).strokeColor(GREEN);
     doc.moveTo(215, fy + 72).lineTo(335, fy + 72).stroke();
     doc.fillColor(GREY).font("Body-Bold").fontSize(8.5).text("CLASS TEACHER", 215, fy + 76, { width: 120, align: "center", lineBreak: false });
