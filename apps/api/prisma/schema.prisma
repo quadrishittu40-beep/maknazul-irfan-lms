@@ -1409,3 +1409,31 @@ model PayrollLine {
   @@unique([runId, userId])
   @@index([userId])
 }
+
+
+// ============================================================
+// REPORT CARD: AFFECTIVE AND PSYCHOMOTOR DOMAIN RATINGS (1-5)
+// ============================================================
+
+model DomainRating {
+  id String @id @default(cuid())
+
+  studentUserId String
+
+  period String
+
+  kind String
+
+  trait String
+
+  rating Int
+
+  updatedById String?
+
+  updatedAt DateTime @updatedAt
+
+  createdAt DateTime @default(now())
+
+  @@unique([studentUserId, period, trait])
+  @@index([studentUserId])
+}
