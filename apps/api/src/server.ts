@@ -43,6 +43,7 @@ import opsRoutes from "./routes/ops.routes";
 import birthdayRoutes from "./routes/birthday.routes";
 import profileRoutes from "./routes/profile.routes";
 import bursarRoutes from "./routes/bursar.routes";
+import domainsRoutes from "./routes/domains.routes";
 import payrollRoutes from "./routes/payroll.routes";
 import { startScheduler } from "./services/scheduler.service";
 import { requireAuth as examRequireAuth } from "./middleware/auth";
@@ -210,6 +211,7 @@ app.use("/api/ops", opsRoutes);
 app.use("/api/birthday", birthdayRoutes);
 app.use("/api/profile", profileRoutes);
 app.use("/api/bursar", bursarRoutes);
+app.use("/api/domains", domainsRoutes);
 app.use("/api/payroll", payrollRoutes);
 
 /* Authentication */
