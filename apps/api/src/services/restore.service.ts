@@ -35,13 +35,29 @@ function insertOrder(): Model[] {
   return out;
 }
 
-export function parseBackup(buf: Buffer): { tables: Record<string, any[]>; createdAt: string | null } {
-  if (!buf || !buf.length) throw new Error("The file is empty.");
+/* The daily e-mail is a PDF report with the backup saved inside it (stored uncompressed). Take the backup file back out. */
+function extractFromPdf(buf: Buffer): Buffer {
+  const marker = buf.indexOf("/Type /EmbeddedFile");
+  if (marker < 0) throw new Error("This PDF does not contain a backup. Use the PDF report from the daily backup e-mail.");
+  const start = buf.indexOf("stream\n", marker);
+  if (start < 0) throw new Error("This PDF could not be read.");
+  const from = start + "stream\n".length;
+  const end = buf.indexOf("endstream", from);
+  if (end < 0) throw new Error("This PDF could not be read.");
+  let slice = buf.subarray(from, end);
+  if (slice[slice.length - 1] === 0x0a) slice = slice.subarray(0, slice.length - 1);
+  return slice;
+}
+
+export function parseBackup(input: Buffer): { tables: Record<string, any[]>; createdAt: string | null } {
+  if (!input || !input.length) throw new Error("The file is empty.");
+  let buf = input;
+  if (buf.subarray(0, 4).toString("latin1") === "%PDF") buf = extractFromPdf(buf);
   let text: string;
   try {
     text = (buf[0] === 0x1f && buf[1] === 0x8b ? zlib.gunzipSync(buf, { maxOutputLength: 300 * 1024 * 1024 }) : buf).toString("utf8");
   } catch {
-    throw new Error("This file could not be opened. Use a .json.gz file made by 'Download backup'.");
+    throw new Error("This file could not be opened. Use the PDF report from the daily backup e-mail, or a .json.gz file made by 'Download backup'.");
   }
   let data: any;
   try {

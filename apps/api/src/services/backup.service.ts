@@ -1,4 +1,5 @@
 import zlib from "zlib";
+import PDFDocument from "pdfkit";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../config/prisma";
 import { sendMail, mailConfigured } from "./mail.service";
@@ -48,31 +49,6 @@ export async function buildBackup(light = false) {
   return { buffer, counts, createdAt, filename: `maknazul-backup-${lagos}.json.gz` };
 }
 
-/* Brevo refuses .gz attachments, so the e-mailed copy is wrapped in a plain .zip (stored, no extra compression). */
-function crc32(buf: Buffer): number {
-  let c = ~0;
-  for (let i = 0; i < buf.length; i++) {
-    c ^= buf[i];
-    for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (0xedb88320 & -(c & 1));
-  }
-  return ~c >>> 0;
-}
-export function zipSingle(name: string, data: Buffer): Buffer {
-  const n = Buffer.from(name, "utf8");
-  const crc = crc32(data);
-  const local = Buffer.alloc(30);
-  local.writeUInt32LE(0x04034b50, 0); local.writeUInt16LE(20, 4); local.writeUInt16LE(0x0800, 6);
-  local.writeUInt32LE(crc, 14); local.writeUInt32LE(data.length, 18); local.writeUInt32LE(data.length, 22); local.writeUInt16LE(n.length, 26);
-  const central = Buffer.alloc(46);
-  central.writeUInt32LE(0x02014b50, 0); central.writeUInt16LE(20, 4); central.writeUInt16LE(20, 6); central.writeUInt16LE(0x0800, 8);
-  central.writeUInt32LE(crc, 16); central.writeUInt32LE(data.length, 20); central.writeUInt32LE(data.length, 24); central.writeUInt16LE(n.length, 28);
-  const offset = local.length + n.length + data.length;
-  const end = Buffer.alloc(22);
-  end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(1, 8); end.writeUInt16LE(1, 10);
-  end.writeUInt32LE(central.length + n.length, 12); end.writeUInt32LE(offset, 16);
-  return Buffer.concat([local, n, data, central, n, end]);
-}
-
 export async function markTask(key: string, detail?: string) {
   await prisma.systemTask.upsert({
     where: { key },
@@ -101,7 +77,7 @@ const FRIENDLY: Record<string, string> = {
   LiveClass: "Live classes scheduled", Announcement: "Announcements", Lecture: "Lectures added"
 };
 
-/* Plain-text summary of the last 24 hours, put at the top of the daily admin e-mail. Never throws. */
+/* Plain-text summary of the last 24 hours, used at the top of the daily admin report. Never throws. */
 export async function activitySummary(): Promise<string> {
   const out: string[] = [];
   try {
@@ -131,7 +107,79 @@ export async function activitySummary(): Promise<string> {
   return out.join("\n");
 }
 
-/* Builds a backup and e-mails it to the admins. Never throws. */
+/* One PDF: the readable daily report, with the full backup file saved inside it as an attachment.
+   Stored uncompressed (compress: false) so the Restore tool can take the backup straight back out of the PDF. */
+function buildReportPdf(o: {
+  activity: string;
+  counts: Record<string, number>;
+  total: number;
+  createdAt: Date;
+  filename: string;
+  data: Buffer | null;
+}): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    try {
+      const doc = new PDFDocument({ size: "A4", margin: 48, compress: false });
+      const chunks: Buffer[] = [];
+      doc.on("data", (c: Buffer) => chunks.push(c));
+      doc.on("end", () => resolve(Buffer.concat(chunks)));
+      doc.on("error", reject);
+
+      const GREEN = "#064e3b";
+      const lagos = new Date(o.createdAt.getTime() + 3600000).toISOString().replace("T", " ").slice(0, 16);
+      doc.fillColor(GREEN).font("Helvetica-Bold").fontSize(18).text("MAKNAZUL IRFAN ACADEMY");
+      doc.fontSize(13).text("Daily Report and Database Backup");
+      doc.moveDown(0.3).fillColor("#555555").font("Helvetica").fontSize(10).text(`Made on ${lagos} (Lagos time)`);
+      doc.moveDown(0.8);
+
+      doc.fillColor("#111111").font("Helvetica").fontSize(11);
+      for (const line of o.activity.split("\n")) {
+        if (/^[A-Z][A-Z0-9 ]+$/.test(line.trim()) || /^(ACTIVITY|STUDENTS NOW)/.test(line)) {
+          doc.moveDown(0.4).font("Helvetica-Bold").fillColor(GREEN).text(line).font("Helvetica").fillColor("#111111");
+        } else if (line.trim()) {
+          doc.text(line);
+        }
+      }
+
+      doc.moveDown(0.8).font("Helvetica-Bold").fillColor(GREEN).fontSize(11).text(`RECORDS SAVED IN THE BACKUP: ${o.total}`);
+      doc.font("Helvetica").fillColor("#111111").fontSize(10);
+      const rows = Object.entries(o.counts).filter(([, n]) => n > 0);
+      const half = Math.ceil(rows.length / 2);
+      const left = rows.slice(0, half);
+      const right = rows.slice(half);
+      const top = doc.y + 4;
+      left.forEach(([k, n], i) => doc.text(`${k}: ${n}`, 48, top + i * 13, { lineBreak: false }));
+      right.forEach(([k, n], i) => doc.text(`${k}: ${n}`, 300, top + i * 13, { lineBreak: false }));
+      doc.x = 48;
+      doc.y = top + half * 13 + 10;
+
+      doc.moveDown(0.6).font("Helvetica").fontSize(10).fillColor("#333333");
+      if (o.data) {
+        doc.text(
+          `The full database backup (${o.filename}) is saved inside this PDF. To restore it, log in as admin, open Profile > Restore from a backup, and choose this PDF file. ` +
+            "Uploaded study files (PDFs and similar) are not included in this e-mailed copy; the Download backup button in the admin portal includes them. " +
+            "Keep this file somewhere safe and do not share it: it contains student and account data.",
+          48,
+          doc.y,
+          { width: 500 }
+        );
+        doc.file(o.data, { name: o.filename, type: "application/gzip", description: "MAKNAZUL IRFAN database backup" });
+      } else {
+        doc.text(
+          "The backup is too large to e-mail. Please log in as admin and use Profile > Download backup to get the full file.",
+          48,
+          doc.y,
+          { width: 500 }
+        );
+      }
+      doc.end();
+    } catch (e) {
+      reject(e);
+    }
+  });
+}
+
+/* Builds a backup and e-mails the PDF report to the admins. Never throws. */
 export async function emailBackup(): Promise<{ ok: boolean; message: string; sentTo: number; bytes: number }> {
   try {
     if (!mailConfigured()) return { ok: false, message: "E-mail is not set up on the server.", sentTo: 0, bytes: 0 };
@@ -141,37 +189,39 @@ export async function emailBackup(): Promise<{ ok: boolean; message: string; sen
     if (!to.length) return { ok: false, message: "No admin e-mail address found.", sentTo: 0, bytes: b.buffer.length };
     const total = Object.values(b.counts).reduce((t, n) => t + n, 0);
     const small = b.buffer.length <= MAX_EMAIL_BYTES;
-    const lines = Object.entries(b.counts)
-      .filter(([, n]) => n > 0)
-      .map(([k, n]) => `  ${k}: ${n}`)
-      .join("\n");
+    const pdf = await buildReportPdf({
+      activity,
+      counts: b.counts,
+      total,
+      createdAt: b.createdAt,
+      filename: b.filename,
+      data: small ? b.buffer : null
+    });
+    const day = b.createdAt.toISOString().slice(0, 10);
     const body =
-      `Assalamu alaikum,\n\nThis is the database backup of MAKNAZUL IRFAN ACADEMY made on ${b.createdAt.toUTCString()}.\n` +
-      `${activity}\n\nRECORDS SAVED IN THE BACKUP: ${total}\n${lines}\n\n` +
+      `Assalamu alaikum,\n\nThe daily report and database backup of MAKNAZUL IRFAN ACADEMY (${b.createdAt.toUTCString()}) is attached as a PDF.\n\n` +
+      `${activity}\n\nRECORDS SAVED IN THE BACKUP: ${total}\n\n` +
       (small
-        ? `The backup is attached as a zip file. Unzip it to get ${b.filename}; that is the file the Restore tool accepts. Keep it somewhere safe and do not share it: it contains student and account data. To save space, uploaded study files (PDFs and similar) are not inside this e-mailed copy. The Download backup button in the admin portal includes them.\n`
-        : `The backup is too large to attach (${Math.round(b.buffer.length / 1024)} KB). Please log in as admin and download it from Profile > Data backup.\n`) +
+        ? "The full backup is saved inside the PDF and can be restored from the admin portal. Keep it somewhere safe and do not share it: it contains student and account data.\n"
+        : "The backup is too large to attach. Please log in as admin and download it from Profile > Data backup.\n") +
       `\nMAKNAZUL IRFAN ACADEMY`;
     let sent = 0;
     for (const addr of to) {
-      const ok = await sendMail(
-        addr,
-        `Database backup ${b.createdAt.toISOString().slice(0, 10)} - MAKNAZUL IRFAN ACADEMY`,
-        body,
-        small ? [{ filename: b.filename.replace(/\.json\.gz$/, ".zip"), content: zipSingle(b.filename, b.buffer) }] : undefined
-      );
+      const ok = await sendMail(addr, `Database backup ${day} - MAKNAZUL IRFAN ACADEMY`, body, [
+        { filename: `maknazul-daily-report-${day}.pdf`, content: pdf }
+      ]);
       if (ok) sent++;
     }
-    if (sent) await markTask("backup-email", `${sent} sent, ${b.buffer.length} bytes${small ? "" : " (not attached)"}`);
+    if (sent) await markTask("backup-email", `${sent} sent, ${pdf.length} bytes PDF${small ? "" : " (no data inside)"}`);
     return {
       ok: sent > 0,
       message: sent
         ? small
-          ? `Backup e-mailed to ${sent} address${sent === 1 ? "" : "es"}.`
-          : `Backup is too large to attach. A notice was e-mailed to ${sent}; use Download instead.`
+          ? `Report and backup e-mailed to ${sent} address${sent === 1 ? "" : "es"}.`
+          : `Report e-mailed to ${sent}. The backup is too large to attach; use Download instead.`
         : "The e-mail could not be sent. Check the Brevo settings.",
       sentTo: sent,
-      bytes: b.buffer.length
+      bytes: pdf.length
     };
   } catch (e) {
     console.error("emailBackup failed:", e);
