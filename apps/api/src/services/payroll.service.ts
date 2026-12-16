@@ -1,4 +1,5 @@
 /* Staff payroll: month names, payslip and payroll-sheet PDFs, and the payslip e-mail. */
+import fs from "fs";
 import path from "path";
 import { sendMail } from "./mail.service";
 
@@ -6,6 +7,25 @@ const FONT_DIR = path.resolve(__dirname, "../../fonts");
 const GREEN = "#064e3b";
 const GOLD = "#b8932a";
 const GREY = "#555555";
+const ASSETS = path.resolve(__dirname, "../../web/assets");
+const LOGO_PATH = path.join(ASSETS, "logo.png");
+/* Put the bursar's signature image at web/assets/bursar-signature.png and it appears on every payslip and payroll sheet */
+const BURSAR_SIGNATURE_TEXT = "olaAllah";
+const BURSAR_SIGNATURE_PATH = path.join(ASSETS, "bursar-signature.png");
+
+function signatureBlock(doc: any, x: number, y: number, label: string, withImage: boolean) {
+  if (withImage) {
+    try {
+      if (fs.existsSync(BURSAR_SIGNATURE_PATH)) {
+        doc.image(BURSAR_SIGNATURE_PATH, x + 10, y - 44, { fit: [120, 42], align: "center", valign: "bottom" });
+      } else {
+        doc.fillColor("#1d2f9a").font("Times-BoldItalic").fontSize(24).text(BURSAR_SIGNATURE_TEXT, x, y - 32, { width: 140, align: "center", lineBreak: false });
+      }
+    } catch { /* optional */ }
+  }
+  doc.lineWidth(0.8).strokeColor(GREEN).moveTo(x, y).lineTo(x + 140, y).stroke();
+  doc.fillColor(GREY).font("Body-Bold").fontSize(9).text(label, x, y + 4, { width: 140, align: "center", lineBreak: false });
+}
 
 export const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
@@ -63,11 +83,14 @@ function collect(doc: any): Promise<Buffer> {
 
 function header(doc: any, title: string, sub: string) {
   const w = doc.page.width;
-  doc.rect(0, 0, w, 86).fill(GREEN);
-  doc.fillColor("#ffffff").font("Body-Bold").fontSize(13).text("MAKNAZUL IRFAN ONLINE ISLAMIC & ARABIC INSTITUTE", 50, 24, { width: w - 100, align: "center" });
-  doc.fillColor("#d4af37").font("Body").fontSize(11).text(title, 50, 52, { width: w - 100, align: "center" });
-  doc.fillColor("#111111").font("Body-Bold").fontSize(13).text(sub, 50, 104, { width: w - 100, align: "center" });
-  doc.y = 130;
+  try {
+    if (fs.existsSync(LOGO_PATH)) doc.image(LOGO_PATH, 50, 30, { fit: [66, 66] });
+  } catch { /* logo is optional */ }
+  doc.fillColor(GREEN).font("Body-Bold").fontSize(13).text("MAKNAZUL IRFAN ONLINE ISLAMIC & ARABIC INSTITUTE", 126, 40, { width: w - 176 });
+  doc.fillColor(GOLD).font("Body-Bold").fontSize(12).text(title, 126, 76, { width: w - 176 });
+  doc.moveTo(50, 106).lineTo(w - 50, 106).lineWidth(2).strokeColor(GOLD).stroke();
+  doc.fillColor("#111111").font("Body-Bold").fontSize(13).text(sub, 50, 118, { width: w - 100, align: "center" });
+  doc.y = 142;
 }
 
 export type LineData = {
@@ -96,7 +119,7 @@ export async function payslipPdf(line: LineData, period: string): Promise<Buffer
   const done = collect(doc);
   header(doc, "PAYSLIP", periodLabel(period));
   const left = 50;
-  let y = 150;
+  let y = 160;
   const row = (k: string, v: string) => {
     doc.font("Body-Bold").fontSize(10).fillColor(GREEN).text(k, left, y, { width: 150 });
     doc.font("Body").fontSize(11).fillColor("#111111").text(v || "-", left + 155, y, { width: 340 });
@@ -139,6 +162,7 @@ export async function payslipPdf(line: LineData, period: string): Promise<Buffer
   } else {
     doc.text("Status: awaiting payment", left, y, { width: tw });
   }
+  signatureBlock(doc, left + tw - 150, Math.max(y + 70, 640), "BURSAR", true);
   doc.font("Body").fontSize(8).fillColor(GREY).text("This payslip is computer generated and valid without a signature.", left, 770, { width: tw, align: "center" });
   doc.end();
   return done;
@@ -159,7 +183,7 @@ export async function payrollSheetPdf(period: string, status: string, lines: Lin
     { t: "Net pay", w: 70, a: "right" },
     { t: "Paid", w: 36, a: "center" }
   ];
-  let y = 135;
+  let y = 150;
   const head = () => {
     doc.rect(left, y - 3, 482, 20).fill(GREEN);
     let x = left;
@@ -185,10 +209,10 @@ export async function payrollSheetPdf(period: string, status: string, lines: Lin
   let x = left;
   doc.fillColor(GREEN).font("Body-Bold").fontSize(8);
   cells.forEach((c, k) => { doc.text(c, x + 2, y, { width: cols[k].w - 4, align: cols[k].a as any, lineBreak: false }); x += cols[k].w; });
-  y += 40;
-  doc.fillColor("#111111").font("Body").fontSize(10);
-  doc.text("Prepared by (Bursar): ______________________", left, y);
-  doc.text("Approved by (Admin): ______________________", left + 260, y);
+  y += 70;
+  if (y > 760) { doc.addPage(); y = 120; }
+  signatureBlock(doc, left, y, "PREPARED BY (BURSAR)", true);
+  signatureBlock(doc, left + 340, y, "APPROVED BY (ADMIN)", false);
   doc.end();
   return done;
 }
