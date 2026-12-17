@@ -109,7 +109,7 @@
     call("GET", "/runs").then(function (d) {
       if (!$("newPeriod").value) $("newPeriod").value = d.currentPeriod;
       var box = $("runList");
-      if (!d.runs.length) { box.innerHTML = '<div class="empty">No payroll yet. Set the salaries, then prepare the first one.</div>'; return; }
+      if (!d.runs.length) { box.innerHTML = '<div class="empty">No payroll yet. The bursar prepares it, then it appears here for your approval.</div>'; return; }
       box.innerHTML = d.runs.map(function (r) {
         return '<div class="row" style="cursor:pointer" data-id="' + esc(r.id) + '"><div><b>' + esc(r.label) + '</b> <span class="pill ' + esc(r.status) + '">' + esc(STATUS[r.status] || r.status) + '</span></div>' +
           '<b class="amt">' + naira(r.total) + '</b><div class="sub">' + r.count + ' staff, ' + r.paidCount + ' paid</div></div>';
@@ -151,7 +151,7 @@
     run.lines.forEach(function (l) {
       h += '<div class="staff" data-line="' + esc(l.id) + '"><h3>' + esc(l.staffName) + ' <small>(' + esc(l.staffRole.toLowerCase()) + ')</small> <span class="pill ' + esc(l.status) + '">' + (l.status === "PAID" ? "Paid" : "Not paid") + '</span></h3>' +
         '<small>Basic ' + naira(l.basic) + ' + allowances ' + naira(l.allowances) + '</small><br>';
-      if (draft) {
+      if (draft && !isAdmin) {
         h += '<div class="grid2"><div><label>Bonus</label><input type="number" min="0" inputmode="numeric" class="fBonus" value="' + l.bonus + '"></div>' +
           '<div><label>Deduction</label><input type="number" min="0" inputmode="numeric" class="fDed" value="' + l.deductions + '"></div></div>' +
           '<label>Reason (shown on payslip)</label><input type="text" class="fNote" maxlength="120" value="' + esc(l.note || "") + '">';
@@ -160,12 +160,13 @@
       }
       h += '<div style="margin-top:4px"><b>Net pay: <span class="net">' + naira(l.net) + '</span></b></div>';
       h += '<small>' + (l.bankName ? esc(l.bankName) + ", " + esc(l.accountNumber || "") + ", " + esc(l.accountName || "") : '<span style="color:#b91c1c">No bank details yet. Add them under Staff salaries.</span>') + '</small>';
-      if (run.status === "APPROVED" && l.status !== "PAID") h += '<div><button type="button" class="btn payBtn">Mark as paid</button></div>';
+      if (!isAdmin && run.status === "APPROVED" && l.status !== "PAID") h += '<div><button type="button" class="btn payBtn">Mark as paid</button></div>';
       if (l.status === "PAID") h += '<div><a class="btn alt" target="_blank" href="' + API + '/lines/' + esc(l.id) + '/payslip.pdf">Payslip (PDF)</a>' + (l.reference ? ' <small>Ref: ' + esc(l.reference) + '</small>' : '') + '</div>';
       h += '</div>';
     });
     h += '</div><div style="margin-top:10px">';
-    if (draft) {
+    if (draft && isAdmin) h += '<div class="warnbox">The bursar is still preparing this payroll. It will appear here for your approval.</div>';
+    if (draft && !isAdmin) {
       h += '<button type="button" class="btn" id="subBtn">Send to admin for approval</button><button type="button" class="btn red" id="delBtn">Delete this payroll</button>';
     }
     if (run.status === "SUBMITTED") {
@@ -173,9 +174,9 @@
         '<div class="warnbox">Waiting for the admin to approve.</div>';
     }
     if (run.status === "APPROVED") {
-      h += '<button type="button" class="btn" id="allBtn">Mark all as paid</button>';
+      if (!isAdmin) h += '<button type="button" class="btn" id="allBtn">Mark all as paid</button>';
       if (isAdmin) h += '<button type="button" class="btn red" id="rejBtn">Send back</button>';
-      h += '<div class="msg" style="color:#5b6b64">Pay the staff from your bank first (use the bank transfer list), then mark them as paid. Each staff member then gets the payslip by email.</div>';
+      h += '<div class="msg" style="color:#5b6b64">' + (isAdmin ? 'Approved. The bursar will pay the staff and mark each salary as paid.' : 'Pay the staff from your bank first (use the bank transfer list), then mark them as paid. Each staff member then gets the payslip by email.') + '</div>';
     }
     h += '<button type="button" class="btn alt" id="closeBtn">Close</button></div>';
     var p = $("detailPanel"); p.innerHTML = h; p.hidden = false; p.scrollIntoView();
@@ -247,6 +248,13 @@
     var u = j && (j.data && (j.data.user || j.data) || j.user);
     if (!u || (u.role !== "BURSAR" && u.role !== "ADMIN")) { location.href = "staff-login.html"; return; }
     me = u;
+    if (u.role === "ADMIN") {
+      document.querySelector("h1").firstChild.textContent = "Payroll Review";
+      document.querySelector(".tabs").hidden = true;
+      $("prepBtn").hidden = true; $("newPeriod").hidden = true;
+      var lb = document.querySelector('label[for="newPeriod"]'); if (lb) lb.hidden = true;
+      document.querySelector("#listPanel h2").textContent = "Payrolls to review";
+    }
     $("who").textContent = (u.firstName || "") + " " + (u.lastName || "") + (u.role === "ADMIN" ? " (admin)" : " (bursar)");
     $("backLink").href = u.role === "ADMIN" ? "admin.html" : "bursar.html";
     loadRuns();

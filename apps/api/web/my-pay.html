@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<script src="/theme.js"></script>
+<link rel="manifest" href="/manifest.json">
+<meta name="theme-color" content="#064e3b">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>My Payslips | MAKNAZUL IRFAN</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: Arial, sans-serif; background: #f5f8f6; color: #17251e; min-height: 100vh; padding-bottom: 60px; }
+  header { background: #064e3b; color: #fff; padding: 14px 4%; display: flex; align-items: center; justify-content: space-between; gap: 10px; position: sticky; top: 0; z-index: 20; }
+  header h1 { font-size: 17px; line-height: 1.2; }
+  header small { display: block; font-size: 12px; color: #d8efe4; font-weight: normal; }
+  header a { color: #fff; border: 1px solid #d4af37; border-radius: 20px; padding: 8px 14px; font-size: 13px; text-decoration: none; }
+  main { max-width: 760px; margin: 0 auto; padding: 16px 4%; }
+  .card { background: #fff; border-radius: 12px; padding: 14px; box-shadow: 0 3px 12px rgba(0,0,0,.05); margin-bottom: 12px; }
+  .card h2 { font-size: 16px; color: #064e3b; }
+  .card .net { font-size: 22px; font-weight: bold; margin: 4px 0; }
+  .card small { display: block; color: #5b6b64; font-size: 12px; line-height: 1.6; }
+  .btn { display: inline-block; background: #064e3b; color: #fff; border-radius: 8px; padding: 10px 14px; font-weight: bold; font-size: 14px; text-decoration: none; margin-top: 8px; }
+  .empty { color: #5b6b64; font-size: 14px; padding: 20px 0; text-align: center; }
+  .msg { font-size: 13px; color: #b91c1c; min-height: 18px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>My Payslips<small id="who">Salaries paid to you</small></h1>
+  <a id="backLink" href="teacher.html">Back</a>
+</header>
+<main>
+  <div class="msg" id="msg"></div>
+  <div id="list"><div class="empty">Loading...</div></div>
+</main>
+<script>
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+  function naira(n) { return "\u20A6" + Number(n || 0).toLocaleString("en-NG", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+  function add(parent, tag, text, cls) { var e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; parent.appendChild(e); return e; }
+
+  function load() {
+    fetch("/api/my-pay", { credentials: "include" }).then(function (r) {
+      if (r.status === 401) { location.href = "staff-login.html"; throw new Error("Please log in."); }
+      return r.json();
+    }).then(function (j) {
+      if (j.success === false) throw new Error(j.message || "Unable to load.");
+      var list = $("list"); list.innerHTML = "";
+      var items = (j.data || j).payslips || [];
+      if (!items.length) { add(list, "div", "No salary has been paid to you yet. Your payslip appears here, and is emailed to you, once the Bursar marks your salary as paid.", "empty"); return; }
+      items.forEach(function (p) {
+        var c = add(list, "div", null, "card");
+        add(c, "h2", p.label);
+        add(c, "div", naira(p.net), "net");
+        add(c, "small", "Basic " + naira(p.basic) + "  |  Allowances " + naira(p.allowances) + "  |  Bonus " + naira(p.bonus) + "  |  Deductions " + naira(p.deductions));
+        add(c, "small", "Paid " + (p.paidAt ? new Date(p.paidAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "") +
+          (p.bankName || p.account ? " to " + p.bankName + " " + p.account : "") + (p.reference ? " (Ref: " + p.reference + ")" : ""));
+        var a = add(c, "a", "Download payslip (PDF)", "btn"); a.href = "/api/my-pay/" + encodeURIComponent(p.id) + "/payslip.pdf";
+      });
+    }).catch(function (e) { $("msg").textContent = e.message; $("list").innerHTML = ""; });
+  }
+
+  fetch("/api/auth/me", { credentials: "include" }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
+    var u = j && (j.data && (j.data.user || j.data) || j.user);
+    if (!u || ["TEACHER", "BURSAR", "ADMIN"].indexOf(u.role) < 0) { location.href = "staff-login.html"; return; }
+    $("backLink").href = u.role === "ADMIN" ? "admin.html" : u.role === "BURSAR" ? "bursar.html" : "teacher.html";
+    $("who").textContent = (u.firstName || "") + " " + (u.lastName || "");
+    load();
+  }).catch(function () { location.href = "staff-login.html"; });
+})();
+</script>
+</body>
+</html>
