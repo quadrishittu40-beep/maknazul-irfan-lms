@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<script src="/theme.js"></script>
+<link rel="manifest" href="/manifest.json">
+<meta name="theme-color" content="#064e3b">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Enter Results | MAKNAZUL IRFAN</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: Arial, sans-serif; background: #f5f8f6; color: #17251e; min-height: 100vh; padding-bottom: 90px; }
+  header { background: #064e3b; color: #fff; padding: 14px 4%; display: flex; align-items: center; justify-content: space-between; gap: 10px; position: sticky; top: 0; z-index: 20; }
+  header h1 { font-size: 17px; line-height: 1.2; }
+  header small { display: block; font-size: 12px; color: #d8efe4; font-weight: normal; }
+  header a { color: #fff; border: 1px solid #d4af37; border-radius: 20px; padding: 8px 14px; font-size: 13px; text-decoration: none; }
+  main { max-width: 760px; margin: 0 auto; padding: 16px 4%; }
+  select, input[type=text], input[type=number] { padding: 10px; border: 1px solid #cfd8d3; border-radius: 8px; font-size: 14px; background: #fff; color: #17251e; width: 100%; }
+  label { display: block; font-size: 12px; color: #5b6b64; margin: 8px 0 3px; }
+  .btn { display: inline-block; background: #064e3b; color: #fff; border: 0; border-radius: 8px; padding: 11px 16px; font-weight: bold; font-size: 14px; cursor: pointer; margin: 6px 6px 0 0; }
+  .btn.alt { background: #fff; color: #064e3b; border: 1px solid #064e3b; }
+  .btn.red { background: #b91c1c; }
+  .btn[disabled] { opacity: .5; }
+  .panel { background: #fff; border-radius: 12px; padding: 14px; box-shadow: 0 3px 12px rgba(0,0,0,.05); margin-bottom: 14px; }
+  .panel h2 { font-size: 16px; color: #064e3b; margin-bottom: 6px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .row { display: grid; grid-template-columns: 1fr 96px; gap: 8px; align-items: center; padding: 8px 0; border-bottom: 1px solid #eef2ef; font-size: 14px; }
+  .row:last-child { border-bottom: 0; }
+  .row small { display: block; color: #5b6b64; font-size: 12px; }
+  .row input { text-align: center; font-weight: bold; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .chip { background: #e3ede8; color: #064e3b; border: 0; border-radius: 16px; padding: 7px 12px; font-size: 12px; font-weight: bold; cursor: pointer; }
+  .key { font-size: 12px; color: #5b6b64; margin: 4px 0 8px; line-height: 1.6; }
+  .msg { font-size: 13px; margin: 6px 0; min-height: 18px; }
+  .empty { color: #5b6b64; font-size: 14px; padding: 12px 0; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Enter Results<small id="who">Class tests, assignments and exams</small></h1>
+  <a id="backLink" href="teacher.html">Back</a>
+</header>
+<main>
+  <div class="msg" id="msg"></div>
+
+  <div class="panel">
+    <h2>1. What are you scoring?</h2>
+    <label for="course">Course</label>
+    <select id="course"><option value="">Loading...</option></select>
+    <div class="grid2">
+      <div><label for="period">Quarter</label><select id="period"></select></div>
+      <div><label for="max">Total marks</label><input type="number" id="max" min="1" max="1000" value="100" inputmode="numeric"></div>
+    </div>
+    <label for="title">Name of the test, assignment or exam</label>
+    <input type="text" id="title" maxlength="60" list="presets" placeholder="Example: Class Test 1, Final Exam">
+    <datalist id="presets">
+      <option value="Class Test 1"><option value="Class Test 2"><option value="Assignment 1"><option value="Assignment 2"><option value="Oral Test"><option value="Mid-term Exam"><option value="Final Exam">
+    </datalist>
+    <div class="key">Already entered for this course and quarter (tap to open):</div>
+    <div class="chips" id="existing"><span class="empty">Choose a course first.</span></div>
+    <button type="button" class="btn" id="loadBtn">Show students</button>
+  </div>
+
+  <div class="panel" id="listPanel" hidden>
+    <h2 id="listTitle">2. Type the scores</h2>
+    <div class="key">Leave a score empty if the student did not take it. Scores must not be above the total marks.</div>
+    <div id="students"></div>
+    <button type="button" class="btn" id="saveBtn">Save scores</button>
+    <button type="button" class="btn alt" id="tplBtn">Download spreadsheet (CSV)</button>
+    <button type="button" class="btn alt" id="upBtn">Upload filled spreadsheet</button>
+    <input type="file" id="file" accept=".csv,text/csv,text/plain" hidden>
+    <button type="button" class="btn red" id="delBtn">Delete this assessment</button>
+    <div class="key" style="margin-top:10px">Spreadsheet: download it, fill the Score column in Excel or Sheets, save it as CSV, then upload it. The scores load into the list for you to check before you save.</div>
+  </div>
+</main>
+
+<script>
+(function () {
+  "use strict";
+  var API = "/api/scores";
+  var data = null;
+  var $ = function (id) { return document.getElementById(id); };
+  function esc(t) { return String(t == null ? "" : t).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+  function note(t, bad) { var m = $("msg"); m.textContent = t || ""; m.style.color = bad ? "#b91c1c" : "#047857"; if (t) window.scrollTo(0, 0); }
+
+  function call(method, path, body) {
+    return fetch(API + path, {
+      method: method, credentials: "include",
+      headers: body ? { "Content-Type": "application/json" } : undefined,
+      body: body ? JSON.stringify(body) : undefined
+    }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) {
+        if (r.status === 401) { location.href = "staff-login.html"; throw new Error("Please log in."); }
+        if (!r.ok || j.success === false) throw new Error(j.message || "Request failed");
+        return j.data || j;
+      });
+    });
+  }
+
+  (function () {
+    var d = new Date(Date.now() + 3600000), y = d.getUTCFullYear(), q = Math.floor(d.getUTCMonth() / 3) + 1, sel = $("period");
+    for (var k = 0; k < 4; k++) {
+      var o = document.createElement("option");
+      o.value = y + "-Q" + q; o.textContent = "Quarter " + q + ", " + y;
+      sel.appendChild(o);
+      q--; if (q < 1) { q = 4; y--; }
+    }
+  })();
+
+  function loadCourses() {
+    call("GET", "/courses").then(function (d) {
+      var s = $("course");
+      if (!d.courses.length) { s.innerHTML = '<option value="">No course is assigned to you yet</option>'; return; }
+      s.innerHTML = '<option value="">Choose a course</option>' + d.courses.map(function (c) {
+        return '<option value="' + esc(c.id) + '">' + esc(c.title) + (c.level ? " (" + esc(c.level) + ")" : "") + "</option>";
+      }).join("");
+    }).catch(function (e) { $("course").innerHTML = '<option value="">' + esc(e.message) + "</option>"; });
+  }
+
+  function chips(list) {
+    var box = $("existing");
+    if (!list.length) { box.innerHTML = '<span class="empty">Nothing yet for this quarter.</span>'; return; }
+    box.innerHTML = list.map(function (a, i) { return '<button type="button" class="chip" data-i="' + i + '">' + esc(a.title) + " (" + a.count + ")</button>"; }).join("");
+    Array.prototype.forEach.call(box.querySelectorAll(".chip"), function (b) {
+      b.onclick = function () { var a = list[Number(b.getAttribute("data-i"))]; $("title").value = a.title; $("max").value = a.maxScore; show(); };
+    });
+  }
+
+  function refreshChips() {
+    if (!$("course").value) { $("existing").innerHTML = '<span class="empty">Choose a course first.</span>'; return; }
+    call("GET", "/course/" + encodeURIComponent($("course").value) + "?period=" + encodeURIComponent($("period").value))
+      .then(function (d) { chips(d.assessments); }).catch(function () {});
+  }
+
+  function show() {
+    var cid = $("course").value, title = $("title").value.trim();
+    if (!cid) { note("Choose a course first.", true); return; }
+    if (!title) { note("Type the name of the test or exam first.", true); return; }
+    note("Loading...");
+    call("GET", "/course/" + encodeURIComponent(cid) + "?period=" + encodeURIComponent($("period").value) + "&title=" + encodeURIComponent(title)).then(function (d) {
+      data = d; note("");
+      chips(d.assessments);
+      if (d.assessments.some(function (a) { return a.title === title; })) $("max").value = d.maxScore;
+      $("listTitle").textContent = "2. Scores: " + title + " (" + d.course.title + ")";
+      $("listPanel").hidden = false;
+      if (!d.students.length) { $("students").innerHTML = '<div class="empty">No students are enrolled in this course yet.</div>'; return; }
+      $("students").innerHTML = d.students.map(function (s, i) {
+        return '<div class="row"><div>' + esc(s.name) + '<small>' + esc(s.idNumber) + '</small></div><input type="number" step="0.5" min="0" inputmode="decimal" data-i="' + i + '" value="' + (s.score == null ? "" : s.score) + '"></div>';
+      }).join("");
+    }).catch(function (e) { note(e.message, true); });
+  }
+
+  function collect() {
+    var scores = {};
+    Array.prototype.forEach.call($("students").querySelectorAll("input"), function (inp) {
+      var s = data.students[Number(inp.getAttribute("data-i"))];
+      scores[s.userId] = inp.value.trim() === "" ? null : Number(inp.value);
+    });
+    return scores;
+  }
+
+  /* ---- CSV ---- */
+  function csvEsc(v) { return '"' + String(v == null ? "" : v).replace(/"/g, '""') + '"'; }
+  function parseCsv(text) {
+    var rows = [], row = [], cur = "", q = false, i, c;
+    text = text.replace(/^\uFEFF/, "");
+    for (i = 0; i < text.length; i++) {
+      c = text[i];
+      if (q) { if (c === '"') { if (text[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += c; }
+      else if (c === '"') q = true;
+      else if (c === "," || c === ";" || c === "\t") { row.push(cur); cur = ""; }
+      else if (c === "\n" || c === "\r") { if (c === "\r" && text[i + 1] === "\n") i++; row.push(cur); rows.push(row); row = []; cur = ""; }
+      else cur += c;
+    }
+    if (cur !== "" || row.length) { row.push(cur); rows.push(row); }
+    return rows.filter(function (r) { return r.some(function (x) { return String(x).trim() !== ""; }); });
+  }
+
+  $("tplBtn").onclick = function () {
+    if (!data) return;
+    var lines = ["Student ID,Name,Score"];
+    var cur = collect();
+    data.students.forEach(function (s) { lines.push([csvEsc(s.idNumber), csvEsc(s.name), cur[s.userId] == null ? "" : cur[s.userId]].join(",")); });
+    var blob = new Blob(["\uFEFF" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "scores-" + ($("title").value.trim().replace(/[^\w-]+/g, "-") || "results") + ".csv";
+    document.body.appendChild(a); a.click(); a.remove();
+  };
+  $("upBtn").onclick = function () { $("file").click(); };
+  $("file").onchange = function () {
+    var f = this.files && this.files[0]; this.value = "";
+    if (!f || !data) return;
+    var rd = new FileReader();
+    rd.onload = function () {
+      var rows = parseCsv(String(rd.result || ""));
+      if (rows.length < 2) { note("The spreadsheet is empty.", true); return; }
+      var head = rows[0].map(function (h) { return String(h).trim().toLowerCase(); });
+      var iId = head.findIndex(function (h) { return h.indexOf("id") >= 0; });
+      var iName = head.findIndex(function (h) { return h.indexOf("name") >= 0; });
+      var iScore = head.findIndex(function (h) { return h.indexOf("score") >= 0 || h.indexOf("mark") >= 0; });
+      if (iScore < 0) { note('The spreadsheet needs a "Score" column. Download the spreadsheet from this page and fill it.', true); return; }
+      var inputs = $("students").querySelectorAll("input"), matched = 0, skipped = 0;
+      rows.slice(1).forEach(function (r) {
+        var id = iId >= 0 ? String(r[iId] || "").trim().toLowerCase() : "";
+        var nm = iName >= 0 ? String(r[iName] || "").trim().toLowerCase() : "";
+        var idx = -1;
+        data.students.forEach(function (s, k) { if (idx < 0 && ((id && s.idNumber.toLowerCase() === id) || (!id && nm && s.name.toLowerCase() === nm))) idx = k; });
+        if (idx < 0) { skipped++; return; }
+        var v = String(r[iScore] == null ? "" : r[iScore]).trim();
+        inputs[idx].value = v; matched++;
+      });
+      note(matched + " scores loaded" + (skipped ? ", " + skipped + " rows did not match a student" : "") + ". Check them, then tap Save scores.", skipped > 0 && matched === 0);
+    };
+    rd.readAsText(f);
+  };
+
+  $("saveBtn").onclick = function () {
+    if (!data) return;
+    var b = this; b.disabled = true; note("Saving...");
+    call("PUT", "/course/" + encodeURIComponent(data.course.id), { period: $("period").value, title: $("title").value.trim(), maxScore: Number($("max").value) || 100, scores: collect() })
+      .then(function (d) { note("Saved. " + d.saved + " scores recorded. They now count on the report cards."); refreshChips(); })
+      .catch(function (e) { note(e.message, true); }).then(function () { b.disabled = false; });
+  };
+  $("delBtn").onclick = function () {
+    if (!data || !window.confirm("Delete all the scores of " + $("title").value.trim() + "?")) return;
+    call("DELETE", "/course/" + encodeURIComponent(data.course.id) + "?period=" + encodeURIComponent($("period").value) + "&title=" + encodeURIComponent($("title").value.trim()))
+      .then(function () { note("Deleted."); $("listPanel").hidden = true; data = null; refreshChips(); })
+      .catch(function (e) { note(e.message, true); });
+  };
+  $("loadBtn").onclick = show;
+  $("course").addEventListener("change", function () { $("listPanel").hidden = true; data = null; refreshChips(); });
+  $("period").addEventListener("change", function () { $("listPanel").hidden = true; data = null; refreshChips(); });
+
+  fetch("/api/auth/me", { credentials: "include" }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
+    var u = j && (j.data && (j.data.user || j.data) || j.user);
+    if (!u || (u.role !== "TEACHER" && u.role !== "ADMIN")) { location.href = "staff-login.html"; return; }
+    $("backLink").href = u.role === "ADMIN" ? "admin.html" : "teacher.html";
+    $("who").textContent = (u.firstName || "") + " " + (u.lastName || "");
+    loadCourses();
+  }).catch(function () { location.href = "staff-login.html"; });
+})();
+</script>
+</body>
+</html>
