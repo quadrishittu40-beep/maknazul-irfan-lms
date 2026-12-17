@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<script src="/theme.js"></script>
+<link rel="manifest" href="/manifest.json">
+<meta name="theme-color" content="#064e3b">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Import Exam | MAKNAZUL IRFAN</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: Arial, sans-serif; background: #f5f8f6; color: #17251e; min-height: 100vh; padding-bottom: 90px; }
+  header { background: #064e3b; color: #fff; padding: 14px 4%; display: flex; align-items: center; justify-content: space-between; gap: 10px; position: sticky; top: 0; z-index: 20; }
+  header h1 { font-size: 17px; line-height: 1.2; }
+  header small { display: block; font-size: 12px; color: #d8efe4; font-weight: normal; }
+  header a { color: #fff; border: 1px solid #d4af37; border-radius: 20px; padding: 8px 14px; font-size: 13px; text-decoration: none; }
+  main { max-width: 760px; margin: 0 auto; padding: 16px 4%; }
+  select, input[type=text], input[type=number], textarea { padding: 10px; border: 1px solid #cfd8d3; border-radius: 8px; font-size: 14px; background: #fff; color: #17251e; width: 100%; font-family: inherit; }
+  textarea { min-height: 170px; resize: vertical; }
+  label { display: block; font-size: 12px; color: #5b6b64; margin: 8px 0 3px; }
+  .btn { display: inline-block; background: #064e3b; color: #fff; border: 0; border-radius: 8px; padding: 11px 16px; font-weight: bold; font-size: 14px; cursor: pointer; margin: 6px 6px 0 0; }
+  .btn.alt { background: #fff; color: #064e3b; border: 1px solid #064e3b; }
+  .btn[disabled] { opacity: .5; }
+  .panel { background: #fff; border-radius: 12px; padding: 14px; box-shadow: 0 3px 12px rgba(0,0,0,.05); margin-bottom: 14px; }
+  .panel h2 { font-size: 16px; color: #064e3b; margin-bottom: 6px; }
+  .grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .key { font-size: 12px; color: #5b6b64; margin: 4px 0 8px; line-height: 1.6; }
+  .msg { font-size: 13px; margin: 6px 0; min-height: 18px; }
+  .modes label { display: flex; gap: 8px; align-items: flex-start; font-size: 14px; color: #17251e; margin: 8px 0; }
+  .q { border: 1px solid #e3ede8; border-radius: 10px; padding: 10px; margin: 10px 0; }
+  .q.warn { border-color: #d97706; background: #fffbeb; }
+  .q .top { display: flex; gap: 8px; align-items: flex-start; }
+  .q .top textarea { min-height: 60px; }
+  .q .del { background: #fee2e2; color: #b91c1c; border: 0; border-radius: 8px; padding: 8px 10px; font-weight: bold; cursor: pointer; }
+  .opt { display: flex; gap: 8px; align-items: center; margin-top: 6px; font-size: 14px; }
+  .opt input[type=radio] { width: 20px; height: 20px; flex: none; }
+  .opt input[type=text] { flex: 1; }
+  .tag { font-size: 11px; color: #92400e; font-weight: bold; margin-top: 6px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Import Exam<small id="who">Turn questions into a draft test</small></h1>
+  <a id="backLink" href="teacher.html">Back</a>
+</header>
+<main>
+  <div class="msg" id="msg"></div>
+
+  <div class="panel">
+    <h2>1. The test</h2>
+    <label for="course">Course</label>
+    <select id="course"><option value="">Loading...</option></select>
+    <label for="title">Test / exam name</label>
+    <input type="text" id="title" maxlength="120" placeholder="Example: First Quarter Exam">
+    <div class="grid3">
+      <div><label for="dur">Minutes</label><input type="number" id="dur" value="30" min="1" max="1440" inputmode="numeric"></div>
+      <div><label for="pass">Pass mark %</label><input type="number" id="pass" value="50" min="0" max="100" inputmode="numeric"></div>
+      <div><label for="att">Attempts</label><input type="number" id="att" value="1" min="1" max="20" inputmode="numeric"></div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>2. Your questions or notes</h2>
+    <div class="modes">
+      <label><input type="radio" name="mode" value="PARSE" checked> <span><b>My questions are already written</b><br><small>Numbered questions with options A, B, C, D and the answers. Free, no AI needed.</small></span></label>
+      <label><input type="radio" name="mode" value="GENERATE"> <span><b>Create questions from my notes</b><br><small>The AI (if switched on) or the built-in tool writes new questions.</small></span></label>
+    </div>
+    <div id="genOpts" class="grid2" hidden>
+      <div><label for="count">How many questions</label><input type="number" id="count" value="10" min="1" max="60" inputmode="numeric"></div>
+      <div><label for="kind">Kind</label><select id="kind"><option value="MCQ">Multiple choice</option><option value="TRUE_FALSE">True / False</option><option value="MIXED">Mixed</option></select></div>
+    </div>
+    <div class="key" id="aiNote"></div>
+    <label for="text">Paste the text here</label>
+    <textarea id="text" placeholder="1. Who was the first Khalifah?&#10;A. Umar  B. Abu Bakr  C. Uthman  D. Ali&#10;Answer: B"></textarea>
+    <label for="file">Or upload a file (.pdf, .docx or .txt, up to 10 MB)</label>
+    <input type="file" id="file" accept=".pdf,.docx,.txt,.md,.csv">
+    <div class="key">Scanned PDFs (photos of pages) cannot be read. Paste the text instead.</div>
+    <button class="btn" id="goBtn" type="button">Read the questions</button>
+  </div>
+
+  <div class="panel" id="prev" hidden>
+    <h2>3. Check the questions</h2>
+    <div class="key" id="sum"></div>
+    <div id="list"></div>
+    <button class="btn" id="createBtn" type="button">Create draft test</button>
+    <div class="msg" id="msg2"></div>
+    <a id="openLink" class="btn alt" href="#" hidden style="text-decoration:none">Open the test to review and publish</a>
+  </div>
+</main>
+<script>
+(function () {
+  "use strict";
+  var API = "/api/exam-import";
+  var qs = [];
+  var $ = function (id) { return document.getElementById(id); };
+  function note(t, bad, id) { var m = $(id || "msg"); m.textContent = t || ""; m.style.color = bad ? "#b91c1c" : "#047857"; if (t && !id) window.scrollTo(0, 0); }
+  function mode() { return document.querySelector('input[name=mode]:checked').value; }
+
+  function call(method, path, body, raw) {
+    var opts = { method: method, credentials: "include" };
+    if (raw) { opts.headers = { "Content-Type": raw.type || "application/octet-stream" }; opts.body = raw; }
+    else if (body) { opts.headers = { "Content-Type": "application/json" }; opts.body = JSON.stringify(body); }
+    return fetch(API + path, opts).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) {
+        if (r.status === 401) { location.href = "staff-login.html"; throw new Error("Please log in."); }
+        if (!r.ok || j.success === false) throw new Error(j.message || "Request failed");
+        return j.data || j;
+      });
+    });
+  }
+
+  var radios = document.querySelectorAll("input[name=mode]");
+  for (var i = 0; i < radios.length; i++) radios[i].addEventListener("change", function () {
+    $("genOpts").hidden = mode() !== "GENERATE";
+    $("goBtn").textContent = mode() === "GENERATE" ? "Create questions" : "Read the questions";
+  });
+
+  $("file").addEventListener("change", function () {
+    var f = this.files[0];
+    if (!f) return;
+    if (f.size > 10 * 1024 * 1024) { note("That file is over 10 MB.", true); this.value = ""; return; }
+    note("Reading " + f.name + "...");
+    call("POST", "/extract?name=" + encodeURIComponent(f.name), null, f).then(function (d) {
+      $("text").value = d.text;
+      note("File read." + (d.truncated ? " Only the first part was used (very long file)." : "") + " Now tap the button below.");
+    }).catch(function (e) { note(e.message, true); });
+  });
+
+  function render() {
+    var list = $("list"), missing = 0;
+    list.innerHTML = "";
+    qs.forEach(function (q, qi) {
+      var hasAns = q.options.some(function (o) { return o.isCorrect; });
+      if (!hasAns) missing++;
+      var box = document.createElement("div");
+      box.className = "q" + (hasAns ? "" : " warn");
+      var top = document.createElement("div"); top.className = "top";
+      var ta = document.createElement("textarea"); ta.value = q.text;
+      ta.oninput = function () { q.text = ta.value; };
+      var del = document.createElement("button"); del.type = "button"; del.className = "del"; del.textContent = "Delete";
+      del.onclick = function () { qs.splice(qi, 1); render(); };
+      top.appendChild(ta); top.appendChild(del); box.appendChild(top);
+      q.options.forEach(function (o, oi) {
+        var row = document.createElement("div"); row.className = "opt";
+        var rd = document.createElement("input"); rd.type = "radio"; rd.name = "q" + qi; rd.checked = !!o.isCorrect;
+        rd.onchange = function () { q.options.forEach(function (x, k) { x.isCorrect = k === oi; }); box.className = "q"; var t = box.querySelector(".tag"); if (t) t.remove(); count(); };
+        var tx = document.createElement("input"); tx.type = "text"; tx.value = o.text; tx.oninput = function () { o.text = tx.value; };
+        row.appendChild(rd); row.appendChild(tx); box.appendChild(row);
+      });
+      if (!hasAns) { var tg = document.createElement("div"); tg.className = "tag"; tg.textContent = "No answer found - tap the circle beside the correct option."; box.appendChild(tg); }
+      list.appendChild(box);
+    });
+    count();
+  }
+  function count() {
+    var m = qs.filter(function (q) { return !q.options.some(function (o) { return o.isCorrect; }); }).length;
+    $("sum").textContent = qs.length + " question(s)." + (m ? " " + m + " still need the correct answer marked." : " All have answers.") + " Tap the circle to set the correct option.";
+  }
+
+  $("goBtn").onclick = function () {
+    var t = $("text").value.trim();
+    if (t.length < 10) { note("Paste some text or upload a file first.", true); return; }
+    var b = $("goBtn"); b.disabled = true; var old = b.textContent; b.textContent = "Working...";
+    call("POST", "/convert", { mode: mode(), text: t, count: Number($("count").value) || 10, kind: $("kind").value }).then(function (d) {
+      qs = d.questions.map(function (q) { return { text: q.text, type: q.type, explanation: q.explanation || "", options: q.options.map(function (o) { return { text: o.text, isCorrect: !!o.isCorrect }; }) }; });
+      $("prev").hidden = false; $("openLink").hidden = true;
+      render();
+      note((d.note ? d.note + " " : "") + (d.skipped ? d.skipped + " block(s) could not be read. " : "") + "Check the questions below.");
+      $("prev").scrollIntoView();
+    }).catch(function (e) { note(e.message, true); }).then(function () { b.disabled = false; b.textContent = old; });
+  };
+
+  $("createBtn").onclick = function () {
+    if (!$("course").value) { note("Choose the course.", true, "msg2"); return; }
+    if ($("title").value.trim().length < 2) { note("Type the test name at the top.", true, "msg2"); return; }
+    if (!qs.length) { note("There are no questions.", true, "msg2"); return; }
+    for (var i = 0; i < qs.length; i++) {
+      if (!qs[i].options.some(function (o) { return o.isCorrect; })) { note("Question " + (i + 1) + " has no correct answer marked.", true, "msg2"); return; }
+      if (!qs[i].text.trim() || qs[i].options.some(function (o) { return !o.text.trim(); })) { note("Question " + (i + 1) + " has an empty part.", true, "msg2"); return; }
+    }
+    var b = $("createBtn"); b.disabled = true;
+    call("POST", "/course/" + encodeURIComponent($("course").value) + "/create", {
+      title: $("title").value.trim(), durationMinutes: Number($("dur").value) || 30, passMark: Number($("pass").value) || 0, maxAttempts: Number($("att").value) || 1,
+      questions: qs.map(function (q) { return { text: q.text.trim(), type: q.type, explanation: (q.explanation || "").trim() || null, options: q.options.map(function (o) { return { text: o.text.trim(), isCorrect: !!o.isCorrect }; }) }; })
+    }).then(function (d) {
+      note(d.added + " questions saved as a draft test. It is NOT visible to students until you publish it.", false, "msg2");
+      var a = $("openLink"); a.href = "teacher-course.html?id=" + encodeURIComponent(d.courseId); a.hidden = false;
+    }).catch(function (e) { note(e.message, true, "msg2"); b.disabled = false; });
+  };
+
+  function loadCourses() {
+    call("GET", "/courses").then(function (d) {
+      var s = $("course"); s.innerHTML = "";
+      var o0 = document.createElement("option"); o0.value = ""; o0.textContent = d.courses.length ? "Choose a course" : "No courses assigned to you"; s.appendChild(o0);
+      d.courses.forEach(function (c) { var o = document.createElement("option"); o.value = c.id; o.textContent = c.title + (c.level ? " (" + c.level + ")" : ""); s.appendChild(o); });
+      $("aiNote").textContent = d.aiReady ? "AI is switched on for creating questions from notes." : "AI is not switched on yet, so 'create from notes' uses the simple built-in generator. Reading ready-written questions always works.";
+    }).catch(function (e) { note(e.message, true); });
+  }
+
+  fetch("/api/auth/me", { credentials: "include" }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
+    var u = j && (j.data && (j.data.user || j.data) || j.user);
+    if (!u || (u.role !== "TEACHER" && u.role !== "ADMIN")) { location.href = "staff-login.html"; return; }
+    $("backLink").href = u.role === "ADMIN" ? "admin.html" : "teacher.html";
+    $("who").textContent = (u.firstName || "") + " " + (u.lastName || "");
+    loadCourses();
+  }).catch(function () { location.href = "staff-login.html"; });
+})();
+</script>
+</body>
+</html>
