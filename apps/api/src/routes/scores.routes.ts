@@ -84,7 +84,7 @@ const saveSchema = z.object({
   period: z.string().regex(/^\d{4}-Q[1-4]$/),
   title: z.string().trim().min(1).max(60),
   maxScore: z.coerce.number().min(1).max(1000),
-  scores: z.record(z.string(), z.union([z.coerce.number(), z.null(), z.literal("")]))
+  scores: z.record(z.string(), z.union([z.null(), z.literal(""), z.coerce.number()]))
 });
 
 router.put("/course/:courseId", async (req: any, res) => {
