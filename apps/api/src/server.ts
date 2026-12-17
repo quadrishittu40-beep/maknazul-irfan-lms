@@ -45,6 +45,7 @@ import profileRoutes from "./routes/profile.routes";
 import bursarRoutes from "./routes/bursar.routes";
 import domainsRoutes from "./routes/domains.routes";
 import scoresRoutes from "./routes/scores.routes";
+import myPayRoutes from "./routes/my-pay.routes";
 import examImportRoutes from "./routes/exam-import.routes";
 import payrollRoutes from "./routes/payroll.routes";
 import { startScheduler } from "./services/scheduler.service";
@@ -215,6 +216,7 @@ app.use("/api/profile", profileRoutes);
 app.use("/api/bursar", bursarRoutes);
 app.use("/api/domains", domainsRoutes);
 app.use("/api/scores", scoresRoutes);
+app.use("/api/my-pay", myPayRoutes);
 app.use("/api/exam-import", examImportRoutes);
 app.use("/api/payroll", payrollRoutes);
 
