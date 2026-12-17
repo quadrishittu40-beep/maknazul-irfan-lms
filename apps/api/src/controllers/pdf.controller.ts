@@ -1347,7 +1347,7 @@ function ordinal(n: number): string {
 }
 
 async function courseStats(courseId: string) {
-  const [enrol, attempts] = await Promise.all([
+  const [enrol, attempts, manual] = await Promise.all([
     prisma.courseEnrollment.findMany({
       where: { courseId },
       include: { student: { include: { user: { select: { id: true, firstName: true, lastName: true } } } } }
@@ -1355,7 +1355,9 @@ async function courseStats(courseId: string) {
     prisma.testAttempt.findMany({
       where: { status: "SUBMITTED", test: { courseId } },
       select: { studentId: true, percentage: true, passed: true }
-    })
+    }),
+    // scores entered by teachers also count towards the position
+    prisma.manualScore.findMany({ where: { courseId }, select: { studentUserId: true, score: true, maxScore: true } }).catch(() => [] as any[])
   ]);
   const per = new Map<string, { pcts: number[]; passed: number }>();
   attempts.forEach((a) => {
@@ -1364,8 +1366,23 @@ async function courseStats(courseId: string) {
     if (a.passed) e.passed++;
     per.set(a.studentId, e);
   });
-  const rows = enrol.map((en) => {
-    const u = en.student.user;
+  (manual as any[]).forEach((m) => {
+    const e = per.get(m.studentUserId) || { pcts: [], passed: 0 };
+    const pct = Math.max(0, Math.min(100, (Number(m.score) / (Number(m.maxScore) || 100)) * 100));
+    e.pcts.push(pct);
+    if (pct >= 50) e.passed++;
+    per.set(m.studentUserId, e);
+  });
+  const enrolledIds = new Set(enrol.map((en) => en.student.user.id));
+  const extraIds = Array.from(per.keys()).filter((id) => !enrolledIds.has(id) && (manual as any[]).some((m) => m.studentUserId === id));
+  const extraUsers = extraIds.length
+    ? await prisma.user.findMany({ where: { id: { in: extraIds } }, select: { id: true, firstName: true, lastName: true } })
+    : [];
+  const people = [
+    ...enrol.map((en) => en.student.user),
+    ...extraUsers
+  ];
+  const rows = people.map((u) => {
     const p = per.get(u.id);
     const avg = p ? p.pcts.reduce((t, n) => t + n, 0) / p.pcts.length : null;
     return {
@@ -1507,7 +1524,7 @@ export async function courseResultSheetPdf(req: AuthenticatedRequest, res: Respo
 
     sheetSignatures(doc, "COURSE TEACHER");
     doc.font("Body").fontSize(7.5).fillColor(GREY).text(
-      "Position is by average score across submitted tests. Grade scale: A 70-100  B 60-69  C 50-59  D 40-49  E 30-39  F below 30.",
+      "Position is by average score across submitted tests and teacher-entered scores. Grade scale: A 70-100  B 60-69  C 50-59  D 40-49  E 30-39  F below 30.",
       50, doc.page.height - 40, { width: w - 100, align: "center" }
     );
     doc.end();
