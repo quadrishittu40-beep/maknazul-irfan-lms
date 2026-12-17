@@ -81,7 +81,7 @@ const paySchema = z.object({
   note: z.string().trim().max(200).optional().default("")
 });
 
-router.put("/staff/:userId", async (req, res) => {
+router.put("/staff/:userId", requireRole("BURSAR"), async (req, res) => {
   const p = paySchema.safeParse(req.body);
   if (!p.success) return failure(res, "Please check the salary and bank details.", 422);
   const d = p.data;
@@ -123,7 +123,7 @@ router.get("/runs/:id", async (req, res) => {
   }
 });
 
-router.post("/runs", async (req: any, res) => {
+router.post("/runs", requireRole("BURSAR"), async (req: any, res) => {
   const period = String(req.body?.period || currentPeriodLagos());
   if (!validPeriod(period)) return failure(res, "Choose a valid month.", 422);
   try {
@@ -156,7 +156,7 @@ router.post("/runs", async (req: any, res) => {
   }
 });
 
-router.delete("/runs/:id", async (req, res) => {
+router.delete("/runs/:id", requireRole("BURSAR"), async (req, res) => {
   try {
     const r = await prisma.payrollRun.findUnique({ where: { id: String(req.params.id) }, select: { status: true } });
     if (!r) return failure(res, "Payroll not found.", 404);
@@ -175,7 +175,7 @@ const lineSchema = z.object({
   note: z.string().trim().max(120).optional().default("")
 });
 
-router.patch("/runs/:id/lines/:lineId", async (req, res) => {
+router.patch("/runs/:id/lines/:lineId", requireRole("BURSAR"), async (req, res) => {
   const p = lineSchema.safeParse(req.body);
   if (!p.success) return failure(res, "Please check the amounts.", 422);
   try {
@@ -196,7 +196,7 @@ router.patch("/runs/:id/lines/:lineId", async (req, res) => {
 });
 
 /* ---------- approval steps ---------- */
-router.post("/runs/:id/submit", async (req, res) => {
+router.post("/runs/:id/submit", requireRole("BURSAR"), async (req, res) => {
   try {
     const run = await loadRun(String(req.params.id));
     if (!run) return failure(res, "Payroll not found.", 404);
@@ -254,7 +254,7 @@ async function settleRun(runId: string) {
   if (left === 0) await prisma.payrollRun.update({ where: { id: runId }, data: { status: "PAID", paidAt: new Date() } });
 }
 
-router.post("/runs/:id/lines/:lineId/paid", async (req, res) => {
+router.post("/runs/:id/lines/:lineId/paid", requireRole("BURSAR"), async (req, res) => {
   try {
     const run = await prisma.payrollRun.findUnique({ where: { id: String(req.params.id) }, select: { id: true, status: true, period: true } });
     if (!run) return failure(res, "Payroll not found.", 404);
@@ -273,7 +273,7 @@ router.post("/runs/:id/lines/:lineId/paid", async (req, res) => {
   }
 });
 
-router.post("/runs/:id/pay-all", async (req, res) => {
+router.post("/runs/:id/pay-all", requireRole("BURSAR"), async (req, res) => {
   try {
     const run = await prisma.payrollRun.findUnique({ where: { id: String(req.params.id) }, select: { id: true, status: true, period: true } });
     if (!run) return failure(res, "Payroll not found.", 404);
