@@ -1437,3 +1437,34 @@ model DomainRating {
   @@unique([studentUserId, period, trait])
   @@index([studentUserId])
 }
+
+
+// ============================================================
+// TEACHER-ENTERED SCORES (class tests, assignments, exams marked outside the app)
+// ============================================================
+
+model ManualScore {
+  id String @id @default(cuid())
+
+  courseId String
+
+  studentUserId String
+
+  period String
+
+  title String
+
+  score Decimal @db.Decimal(8, 2)
+
+  maxScore Decimal @default(100) @db.Decimal(8, 2)
+
+  enteredById String?
+
+  createdAt DateTime @default(now())
+
+  updatedAt DateTime @updatedAt
+
+  @@unique([courseId, studentUserId, period, title])
+  @@index([studentUserId])
+  @@index([courseId, period])
+}
