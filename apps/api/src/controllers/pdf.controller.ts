@@ -1018,6 +1018,33 @@ export async function reportCardPdf(req: AuthenticatedRequest, res: Response) {
       if (a.passed) entry.passed++;
       byCourse.set(key, entry);
     });
+    // scores entered by teachers (class tests, assignments, exams marked outside the app) count too
+    let manualCount = 0;
+    let manualPctSum = 0;
+    try {
+      const manual = await prisma.manualScore.findMany({ where: { studentUserId: targetId } });
+      const cids = Array.from(new Set(manual.map((m) => m.courseId)));
+      const mcourses = cids.length
+        ? await prisma.course.findMany({ where: { id: { in: cids } }, select: { id: true, title: true, teacherId: true } })
+        : [];
+      const cmap = new Map(mcourses.map((c) => [c.id, c]));
+      manual.forEach((m) => {
+        const c = cmap.get(m.courseId);
+        if (!c) return;
+        if (me.role === "TEACHER" && me.id !== targetId && c.teacherId !== me.id) return;
+        const max = Number(m.maxScore) || 100;
+        const pct = Math.max(0, Math.min(100, (Number(m.score) / max) * 100));
+        const entry = byCourse.get(m.courseId) || { title: c.title, pcts: [], passed: 0 };
+        entry.pcts.push(pct);
+        if (pct >= 50) entry.passed++;
+        byCourse.set(m.courseId, entry);
+        manualCount++;
+        manualPctSum += pct;
+      });
+    } catch (e) {
+      console.error("report card manual scores skipped:", e);
+    }
+    const nScores = attempts.length + manualCount;
     const positions = new Map<string, string>();
     for (const cid of Array.from(byCourse.keys()).slice(0, 8)) {
       if (cid === "none") continue;
@@ -1033,8 +1060,8 @@ export async function reportCardPdf(req: AuthenticatedRequest, res: Response) {
       const avg = c.pcts.reduce((t, n) => t + n, 0) / c.pcts.length;
       return { title: c.title, taken: c.pcts.length, avg, best: Math.max(...c.pcts), passed: c.passed, grade: gradeFor(avg), position: positions.get(cid) || "-" };
     });
-    const overall = attempts.length
-      ? attempts.reduce((t, a) => t + (a.percentage !== null ? Number(a.percentage) : 0), 0) / attempts.length
+    const overall = nScores
+      ? (attempts.reduce((t, a) => t + (a.percentage !== null ? Number(a.percentage) : 0), 0) + manualPctSum) / nScores
       : 0;
 
     // live class attendance for the student's enrolled courses
@@ -1144,9 +1171,9 @@ export async function reportCardPdf(req: AuthenticatedRequest, res: Response) {
     const by = 236;
     const boxes: Array<[string, string]> = [
       ["COURSES", String(rows.length)],
-      ["TESTS TAKEN", String(attempts.length)],
-      ["AVERAGE", attempts.length ? `${overall.toFixed(1)}%` : "-"],
-      ["OVERALL GRADE", attempts.length ? gradeFor(overall) : "-"],
+      ["ASSESSMENTS", String(nScores)],
+      ["AVERAGE", nScores ? `${overall.toFixed(1)}%` : "-"],
+      ["OVERALL GRADE", nScores ? gradeFor(overall) : "-"],
       ["ATTENDANCE", attendPct === null ? "-" : `${attendPct.toFixed(0)}%`]
     ];
     const bw = (w - 100 - 4 * 8) / 5;
@@ -1188,7 +1215,7 @@ export async function reportCardPdf(req: AuthenticatedRequest, res: Response) {
     cols.forEach((c) => doc.text(c.t, c.x + 3, y, { width: c.w, lineBreak: false }));
     y += 22;
     if (!rows.length) {
-      doc.font("Body").fontSize(10).fillColor(GREY).text("No submitted tests yet.", 53, y);
+      doc.font("Body").fontSize(10).fillColor(GREY).text("No test or exam scores yet.", 53, y);
       y += ROW_H;
     }
     shownRows.forEach((r, i) => {
@@ -1252,7 +1279,7 @@ export async function reportCardPdf(req: AuthenticatedRequest, res: Response) {
     doc.font("Body-Bold").fontSize(10.5).fillColor(GREEN).text("REMARK", 50, y, { lineBreak: false });
     doc.roundedRect(50, y + 14, 500, 30, 6).lineWidth(0.8).strokeColor(GOLD).stroke();
     doc.font("Body").fontSize(9).fillColor("#111111")
-      .text(remarkFor(overall, attempts.length > 0), 58, y + 20, { width: 484, height: 20 });
+      .text(remarkFor(overall, nScores > 0), 58, y + 20, { width: 484, height: 20 });
 
     // footer: QR, barcode, signatures, seal
     const fy = h - 212;
@@ -1266,7 +1293,7 @@ export async function reportCardPdf(req: AuthenticatedRequest, res: Response) {
         `ID: ${card.idNumber}`,
         `Name: ${card.name}`,
         `Level: ${sp?.level?.name || "-"}`,
-        `Tests: ${attempts.length}   Average: ${attempts.length ? overall.toFixed(1) + "%" : "-"}`,
+        `Assessments: ${nScores}   Average: ${nScores ? overall.toFixed(1) + "%" : "-"}`,
         `Attendance: ${attendPct === null ? "-" : attendPct.toFixed(0) + "%"}`,
         `Issued: ${fmtDate(new Date())}`
       ].join("\n"),
