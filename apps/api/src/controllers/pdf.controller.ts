@@ -989,6 +989,44 @@ function remarkFor(pct: number, hasData: boolean): string {
   return "Performance is below the expected level. Please seek help from your teachers and revise regularly.";
 }
 
+/* Overall position among classmates: the student's class if it has at least two students with results,
+   otherwise everyone in the same level. Uses online tests and teacher-entered scores together. */
+async function overallPosition(sp: any): Promise<{ text: string; of: number } | null> {
+  try {
+    if (!sp?.userId || (!sp.classId && !sp.levelId)) return null;
+    const statuses: any = { in: ["APPROVED", "ENROLLED"] };
+    const rankIn = async (where: any) => {
+      const peers = await prisma.studentProfile.findMany({ where: { status: statuses, ...where }, select: { userId: true } });
+      const ids = peers.map((x) => x.userId);
+      if (!ids.length) return null;
+      const [att, man] = await Promise.all([
+        prisma.testAttempt.findMany({ where: { studentId: { in: ids }, status: "SUBMITTED" }, select: { studentId: true, percentage: true } }),
+        prisma.manualScore.findMany({ where: { studentUserId: { in: ids } }, select: { studentUserId: true, score: true, maxScore: true } })
+      ]);
+      const acc = new Map<string, { sum: number; n: number }>();
+      const add = (id: string, pct: number) => { const e = acc.get(id) || { sum: 0, n: 0 }; e.sum += pct; e.n++; acc.set(id, e); };
+      att.forEach((a) => add(a.studentId, a.percentage !== null ? Number(a.percentage) : 0));
+      man.forEach((m) => add(m.studentUserId, Math.max(0, Math.min(100, (Number(m.score) / (Number(m.maxScore) || 100)) * 100))));
+      const avgs = Array.from(acc.entries()).map(([id, e]) => ({ id, avg: e.sum / e.n })).sort((a, b) => b.avg - a.avg);
+      const mine = avgs.find((x) => x.id === sp.userId);
+      if (!mine) return { of: avgs.length, pos: 0 };
+      const pos = avgs.filter((x) => x.avg > mine.avg + 0.005).length + 1;
+      return { of: avgs.length, pos };
+    };
+    let r: { of: number; pos: number } | null = null;
+    if (sp.classId) {
+      r = await rankIn({ classId: sp.classId });
+      if (r && r.of < 2) r = null;
+    }
+    if (!r && sp.levelId) r = await rankIn({ levelId: sp.levelId });
+    if (!r || !r.pos) return null;
+    return { text: ordinal(r.pos), of: r.of };
+  } catch (e) {
+    console.error("overall position skipped:", e);
+    return null;
+  }
+}
+
 export async function reportCardPdf(req: AuthenticatedRequest, res: Response) {
   try {
     const me = req.user!;
@@ -1118,6 +1156,16 @@ export async function reportCardPdf(req: AuthenticatedRequest, res: Response) {
       console.error("report card class teacher skipped:", e);
     }
 
+    // the class teacher's own remark for this quarter (falls back to the standard remark)
+    let teacherRemark = "";
+    try {
+      const rp = domains?.period || currentPeriod().period;
+      const rc = await prisma.reportComment.findUnique({ where: { studentUserId_period: { studentUserId: targetId, period: rp } }, select: { comment: true } });
+      teacherRemark = (rc?.comment || "").trim();
+    } catch (e) {
+      console.error("report card remark skipped:", e);
+    }
+
     const doc = startPdf(res, `Report_Card_${card.name}`);
     const w = doc.page.width;
     const h = doc.page.height;
@@ -1168,9 +1216,10 @@ export async function reportCardPdf(req: AuthenticatedRequest, res: Response) {
     });
 
     // summary boxes
+    const overallPos = nScores && !(me.role === "TEACHER" && me.id !== targetId) ? await overallPosition(sp) : null;
     const by = 236;
     const boxes: Array<[string, string]> = [
-      ["COURSES", String(rows.length)],
+      [overallPos ? `POSITION OF ${overallPos.of}` : "POSITION", overallPos ? overallPos.text : "-"],
       ["ASSESSMENTS", String(nScores)],
       ["AVERAGE", nScores ? `${overall.toFixed(1)}%` : "-"],
       ["OVERALL GRADE", nScores ? gradeFor(overall) : "-"],
@@ -1276,10 +1325,10 @@ export async function reportCardPdf(req: AuthenticatedRequest, res: Response) {
     }
 
     // remark box
-    doc.font("Body-Bold").fontSize(10.5).fillColor(GREEN).text("REMARK", 50, y, { lineBreak: false });
+    doc.font("Body-Bold").fontSize(10.5).fillColor(GREEN).text(teacherRemark ? "CLASS TEACHER'S REMARK" : "REMARK", 50, y, { lineBreak: false });
     doc.roundedRect(50, y + 14, 500, 30, 6).lineWidth(0.8).strokeColor(GOLD).stroke();
     doc.font("Body").fontSize(9).fillColor("#111111")
-      .text(remarkFor(overall, nScores > 0), 58, y + 20, { width: 484, height: 20 });
+      .text(teacherRemark || remarkFor(overall, nScores > 0), 58, y + 20, { width: 484, height: 20, ellipsis: true });
 
     // footer: QR, barcode, signatures, seal
     const fy = h - 212;
@@ -2544,4 +2593,28 @@ export async function admissionLetterBuffer(userId: string): Promise<Buffer | nu
   await Promise.race([done, new Promise<void>((r) => setTimeout(r, 20000))]);
   if (failed || !chunks.length) return null;
   return Buffer.concat(chunks);
+}
+
+/* =========================================================
+   REPORT CARD AS A FILE (used to e-mail report cards to parents)
+   Runs the normal report card builder against an in-memory response.
+========================================================= */
+export async function reportCardBuffer(studentUserId: string, viewer: any): Promise<Buffer | null> {
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const { PassThrough } = require("stream");
+  return new Promise<Buffer | null>((resolve) => {
+    const chunks: Buffer[] = [];
+    const sink: any = new PassThrough();
+    let done = false;
+    const finish = (v: Buffer | null) => { if (!done) { done = true; resolve(v); } };
+    sink.setHeader = () => sink;
+    sink.status = () => sink;
+    sink.json = () => { finish(null); return sink; };
+    sink.on("data", (c: Buffer) => chunks.push(c));
+    sink.on("end", () => finish(Buffer.concat(chunks)));
+    sink.on("error", () => finish(null));
+    const fakeReq: any = { user: viewer, query: { userId: studentUserId }, params: {}, body: {}, headers: {} };
+    reportCardPdf(fakeReq, sink).catch(() => finish(null));
+    setTimeout(() => finish(null), 45000);
+  });
 }
