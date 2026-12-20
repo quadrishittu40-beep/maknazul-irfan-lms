@@ -51,8 +51,13 @@ router.get("/student/:userId", async (req, res) => {
   try {
     const period = cleanPeriod(req.query.period);
     const d = await loadDomains(String(req.params.userId), period, period);
+    let comment = "";
+    try {
+      const c = await prisma.reportComment.findUnique({ where: { studentUserId_period: { studentUserId: String(req.params.userId), period } }, select: { comment: true } });
+      comment = c?.comment || "";
+    } catch { /* optional */ }
     return success(res, {
-      period, label: periodInfo(period).label,
+      period, label: periodInfo(period).label, comment,
       affective: d.affective, psychomotor: d.psychomotor,
       scale: Object.entries(RATING_LABELS).map(([n, l]) => ({ rating: Number(n), label: l })).sort((a, b) => b.rating - a.rating)
     });
@@ -64,7 +69,8 @@ router.get("/student/:userId", async (req, res) => {
 
 const saveSchema = z.object({
   period: z.string().regex(/^\d{4}-Q[1-4]$/),
-  ratings: z.record(z.string(), z.coerce.number().int().min(0).max(5))
+  ratings: z.record(z.string(), z.coerce.number().int().min(0).max(5)),
+  comment: z.string().max(200).optional()
 });
 
 router.put("/student/:userId", async (req: any, res) => {
@@ -87,6 +93,16 @@ router.put("/student/:userId", async (req: any, res) => {
         where: key,
         create: { studentUserId: userId, period: p.data.period, kind, trait, rating, updatedById: req.user.id },
         update: { rating, kind, updatedById: req.user.id }
+      }));
+    }
+    if (typeof p.data.comment === "string") {
+      const text = p.data.comment.replace(/\s+/g, " ").trim();
+      const ckey = { studentUserId_period: { studentUserId: userId, period: p.data.period } };
+      if (!text) ops.push(prisma.reportComment.deleteMany({ where: { studentUserId: userId, period: p.data.period } }));
+      else ops.push(prisma.reportComment.upsert({
+        where: ckey,
+        create: { studentUserId: userId, period: p.data.period, comment: text, updatedById: req.user.id },
+        update: { comment: text, updatedById: req.user.id }
       }));
     }
     await prisma.$transaction(ops);
