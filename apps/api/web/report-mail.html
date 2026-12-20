@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<script src="/theme.js"></script>
+<link rel="manifest" href="/manifest.json">
+<meta name="theme-color" content="#064e3b">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Email Report Cards | MAKNAZUL IRFAN</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: Arial, sans-serif; background: #f5f8f6; color: #17251e; min-height: 100vh; padding-bottom: 90px; }
+  header { background: #064e3b; color: #fff; padding: 14px 4%; display: flex; align-items: center; justify-content: space-between; gap: 10px; position: sticky; top: 0; z-index: 20; }
+  header h1 { font-size: 17px; line-height: 1.2; }
+  header small { display: block; font-size: 12px; color: #d8efe4; font-weight: normal; }
+  header a { color: #fff; border: 1px solid #d4af37; border-radius: 20px; padding: 8px 14px; font-size: 13px; text-decoration: none; }
+  main { max-width: 760px; margin: 0 auto; padding: 16px 4%; }
+  select { padding: 10px; border: 1px solid #cfd8d3; border-radius: 8px; font-size: 14px; background: #fff; width: 100%; }
+  label.l { display: block; font-size: 12px; color: #5b6b64; margin: 8px 0 3px; }
+  .btn { display: inline-block; background: #064e3b; color: #fff; border: 0; border-radius: 8px; padding: 11px 16px; font-weight: bold; font-size: 14px; cursor: pointer; margin: 6px 6px 0 0; }
+  .btn.alt { background: #fff; color: #064e3b; border: 1px solid #064e3b; }
+  .btn[disabled] { opacity: .5; }
+  .panel { background: #fff; border-radius: 12px; padding: 14px; box-shadow: 0 3px 12px rgba(0,0,0,.05); margin-bottom: 14px; }
+  .panel h2 { font-size: 16px; color: #064e3b; margin-bottom: 6px; }
+  .st { display: flex; gap: 10px; align-items: flex-start; padding: 9px 0; border-bottom: 1px solid #eef2ef; font-size: 14px; }
+  .st:last-child { border-bottom: 0; }
+  .st input { width: 20px; height: 20px; margin-top: 2px; flex: none; }
+  .st small { display: block; color: #5b6b64; font-size: 12px; }
+  .st .no { color: #b91c1c; }
+  .st .ok { color: #047857; font-weight: bold; }
+  .msg { font-size: 13px; margin: 6px 0; min-height: 18px; }
+  .key { font-size: 12px; color: #5b6b64; line-height: 1.6; margin-bottom: 6px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Email Report Cards<small>Send each student's report card to the parent</small></h1>
+  <a href="admin.html">Back</a>
+</header>
+<main>
+  <div class="msg" id="msg"></div>
+  <div class="panel">
+    <h2>Students</h2>
+    <label class="l" for="level">Level</label>
+    <select id="level"><option value="">All levels</option></select>
+    <div class="key" style="margin-top:8px">Each report card is sent to the parent account e-mail and to the guardian e-mail saved on the student record. Students with no parent e-mail are shown in red and are skipped. Tick the students, then send.</div>
+    <button class="btn alt" id="allBtn" type="button">Tick all with an e-mail</button>
+    <button class="btn alt" id="noneBtn" type="button">Clear</button>
+    <div id="list"><div class="key">Loading...</div></div>
+    <button class="btn" id="sendBtn" type="button">Email ticked report cards</button>
+    <div class="msg" id="msg2"></div>
+  </div>
+</main>
+<script>
+(function () {
+  "use strict";
+  var API = "/api/report-mail";
+  var students = [];
+  var $ = function (id) { return document.getElementById(id); };
+  function note(t, bad, id) { var m = $(id || "msg"); m.textContent = t || ""; m.style.color = bad ? "#b91c1c" : "#047857"; }
+  function call(method, path, body) {
+    return fetch(API + path, { method: method, credentials: "include", headers: body ? { "Content-Type": "application/json" } : undefined, body: body ? JSON.stringify(body) : undefined })
+      .then(function (r) {
+        return r.json().catch(function () { return {}; }).then(function (j) {
+          if (r.status === 401) { location.href = "staff-login.html"; throw new Error("Please log in."); }
+          if (!r.ok || j.success === false) throw new Error(j.message || "Request failed");
+          return j.data || j;
+        });
+      });
+  }
+  function render() {
+    var box = $("list"); box.innerHTML = "";
+    if (!students.length) { box.innerHTML = '<div class="key">No students found.</div>'; return; }
+    students.forEach(function (s, i) {
+      var row = document.createElement("label"); row.className = "st";
+      var cb = document.createElement("input"); cb.type = "checkbox"; cb.id = "cb" + i; cb.disabled = !s.emails.length;
+      var d = document.createElement("div");
+      var b = document.createElement("b"); b.textContent = s.name; d.appendChild(b);
+      var sm = document.createElement("small"); sm.textContent = [s.matric, s.level, s.className].filter(Boolean).join(" | "); d.appendChild(sm);
+      var em = document.createElement("small"); em.id = "em" + i;
+      if (s.emails.length) em.textContent = s.emails.join(", "); else { em.textContent = "No parent e-mail yet"; em.className = "no"; }
+      d.appendChild(em);
+      row.appendChild(cb); row.appendChild(d); box.appendChild(row);
+    });
+  }
+  function load() {
+    call("GET", "/students" + ($("level").value ? "?levelId=" + encodeURIComponent($("level").value) : "")).then(function (d) {
+      if (!$("level").dataset.done) {
+        d.levels.forEach(function (l) { var o = document.createElement("option"); o.value = l.id; o.textContent = l.name; $("level").appendChild(o); });
+        $("level").dataset.done = "1";
+      }
+      students = d.students; render();
+      if (!d.mailReady) note("E-mail is not set up on the server, so nothing can be sent.", true);
+    }).catch(function (e) { note(e.message, true); });
+  }
+  $("level").onchange = load;
+  $("allBtn").onclick = function () { students.forEach(function (s, i) { if (s.emails.length) $("cb" + i).checked = true; }); };
+  $("noneBtn").onclick = function () { students.forEach(function (s, i) { $("cb" + i).checked = false; }); };
+  $("sendBtn").onclick = function () {
+    var ids = []; students.forEach(function (s, i) { if ($("cb" + i).checked) ids.push(s.userId); });
+    if (!ids.length) { note("Tick at least one student.", true, "msg2"); return; }
+    if (!window.confirm("Email " + ids.length + " report card(s) to the parents now?")) return;
+    var b = $("sendBtn"); b.disabled = true;
+    var sent = 0, failed = [], noEmail = 0, pos = 0;
+    function next() {
+      if (pos >= ids.length) {
+        note("Done. Sent: " + sent + (noEmail ? ". No e-mail: " + noEmail : "") + (failed.length ? ". Failed: " + failed.join(", ") : "."), failed.length > 0, "msg2");
+        b.disabled = false; return;
+      }
+      var batch = ids.slice(pos, pos + 5); pos += 5;
+      note("Sending... " + Math.min(pos, ids.length) + " of " + ids.length, false, "msg2");
+      call("POST", "/send", { userIds: batch }).then(function (d) {
+        d.results.forEach(function (r) {
+          if (r.status === "SENT") sent++; else if (r.status === "NO_EMAIL") noEmail++; else failed.push(r.name);
+          var k = students.findIndex(function (s) { return s.userId === r.userId; });
+          if (k >= 0 && r.status === "SENT") { var e = $("em" + k); e.textContent = "Sent"; e.className = "ok"; $("cb" + k).checked = false; }
+        });
+      }).catch(function (e) { batch.forEach(function () { failed.push("(batch error: " + e.message + ")"); }); }).then(next);
+    }
+    next();
+  };
+  fetch("/api/auth/me", { credentials: "include" }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
+    var u = j && (j.data && (j.data.user || j.data) || j.user);
+    if (!u || u.role !== "ADMIN") { location.href = "staff-login.html"; return; }
+    load();
+  }).catch(function () { location.href = "staff-login.html"; });
+})();
+</script>
+</body>
+</html>
