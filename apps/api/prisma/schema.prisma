@@ -1468,3 +1468,22 @@ model ManualScore {
   @@index([studentUserId])
   @@index([courseId, period])
 }
+
+model ReportComment {
+  id String @id @default(cuid())
+
+  studentUserId String
+
+  period String
+
+  comment String
+
+  updatedById String?
+
+  updatedAt DateTime @updatedAt
+
+  createdAt DateTime @default(now())
+
+  @@unique([studentUserId, period])
+  @@index([studentUserId])
+}
