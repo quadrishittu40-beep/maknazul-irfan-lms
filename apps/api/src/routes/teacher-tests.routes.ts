@@ -35,6 +35,7 @@ async function ownedTest(user: any, testId: string) {
 }
 
 const testSchema = z.object({
+  kind: z.enum(["TEST", "EXAM"]).optional(),
   title: z.string().trim().min(2).max(200),
   description: z.string().trim().max(5000).optional(),
   durationMinutes: z.coerce.number().int().min(1).max(1440),
@@ -55,6 +56,7 @@ router.post("/course/:courseId", async (req: any, res) => {
     const test = await prisma.test.create({
       data: {
         title: body.title,
+        kind: body.kind || "TEST",
         description: body.description || null,
         courseId: course.id,
         createdById: req.user.id,
@@ -118,6 +120,7 @@ router.patch("/:testId", async (req: any, res) => {
       where: { id: test.id },
       data: {
         ...(body.title !== undefined ? { title: body.title } : {}),
+        ...(body.kind !== undefined ? { kind: body.kind } : {}),
         ...(body.description !== undefined ? { description: body.description || null } : {}),
         ...(body.durationMinutes !== undefined ? { durationMinutes: body.durationMinutes } : {}),
         ...(body.passMark !== undefined ? { passMark: body.passMark } : {}),

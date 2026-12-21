@@ -6,7 +6,7 @@ import { success, failure } from "../utils/http";
 import { requireAuth } from "../middleware/auth";
 import { requireRole } from "../middleware/role";
 import { feeForLevel, currentPeriod, periodInfo } from "../services/termfee.service";
-import { initializeTermPayment, verifyTermPayment } from "../services/payment.service";
+import { initializeTermPayment, verifyTermPayment, initializeExamPayment, verifyExamPayment } from "../services/payment.service";
 
 const router = Router();
 router.use(requireAuth);
@@ -148,9 +148,36 @@ router.get("/fees", requireRole("PARENT"), async (req: any, res) => {
     });
     const cur = currentPeriod();
     const out: any[] = [];
+    const examSessions = await prisma.examSession.findMany({
+      where: { active: true },
+      orderBy: { createdAt: "desc" },
+      select: { id: true, title: true, session: true, term: true, fee: true, opensAt: true, closesAt: true }
+    });
     for (const l of links) {
       const sp = l.student.studentProfile;
       if (!sp) continue;
+      const regs = examSessions.length
+        ? await prisma.examRegistration.findMany({
+            where: { studentId: sp.id, examSessionId: { in: examSessions.map((s) => s.id) } },
+            select: { examSessionId: true, status: true, reference: true, paidAt: true }
+          })
+        : [];
+      const now0 = new Date();
+      const exams = examSessions.map((s) => {
+        const r = regs.find((x) => x.examSessionId === s.id);
+        const open = !((s.opensAt && now0 < s.opensAt) || (s.closesAt && now0 > s.closesAt));
+        return {
+          sessionId: s.id,
+          title: s.title,
+          session: s.session,
+          term: s.term,
+          fee: Number(s.fee),
+          open,
+          status: r?.status === "PAID" ? "PAID" : "UNPAID",
+          reference: r?.status === "PAID" ? r.reference : null,
+          paidAt: r?.status === "PAID" ? r.paidAt : null
+        };
+      });
       const amount = feeForLevel(sp.level?.name);
       const history = await prisma.termFee.findMany({
         where: { studentId: sp.id },
@@ -160,6 +187,7 @@ router.get("/fees", requireRole("PARENT"), async (req: any, res) => {
       const now = history.find((h) => h.period === cur.period);
       out.push({
         userId: l.student.id,
+        exams,
         level: sp.level?.name || null,
         period: cur.period,
         label: cur.label,
@@ -199,9 +227,39 @@ router.post("/pay-term", requireRole("PARENT"), async (req: any, res) => {
   }
 });
 
+router.post("/pay-exam", requireRole("PARENT"), async (req: any, res) => {
+  try {
+    const childUserId = String(req.body?.childUserId || "");
+    const sessionId = String(req.body?.sessionId || "");
+    const link = await prisma.parentLink.findFirst({
+      where: { parentId: req.user.id, studentUserId: childUserId },
+      select: { id: true }
+    });
+    if (!link) return failure(res, "That child is not linked to your account.", 403);
+    const out = await initializeExamPayment(childUserId, sessionId, `${process.env.APP_URL || ""}/parent.html`);
+    return success(res, out);
+  } catch (error: any) {
+    return failure(res, error.message || "Unable to start the payment.", 400);
+  }
+});
+
 router.get("/verify/:reference", requireRole("PARENT"), async (req: any, res) => {
   try {
     const reference = String(req.params.reference);
+    if (reference.startsWith("EXM-")) {
+      const reg = await prisma.examRegistration.findFirst({
+        where: { reference },
+        select: { student: { select: { userId: true } } }
+      });
+      if (!reg) return failure(res, "Payment record not found.", 404);
+      const okLink = await prisma.parentLink.findFirst({
+        where: { parentId: req.user.id, studentUserId: reg.student.userId },
+        select: { id: true }
+      });
+      if (!okLink) return failure(res, "That payment does not belong to your children.", 403);
+      const r2 = await verifyExamPayment(reg.student.userId, reference);
+      return success(res, { status: r2.status, paid: r2.status === "PAID", exam: true });
+    }
     const fee = await prisma.termFee.findUnique({
       where: { reference },
       select: { student: { select: { userId: true } } }

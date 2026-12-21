@@ -105,6 +105,7 @@ router.post("/convert", async (req: any, res) => {
 });
 
 const createSchema = z.object({
+  kind: z.enum(["TEST", "EXAM"]).default("TEST"),
   title: z.string().trim().min(2).max(200),
   durationMinutes: z.coerce.number().int().min(1).max(1440).default(30),
   passMark: z.coerce.number().min(0).max(100).default(50),
@@ -136,6 +137,7 @@ router.post("/course/:courseId/create", async (req: any, res) => {
       const test = await tx.test.create({
         data: {
           title: b.title,
+          kind: b.kind,
           courseId: course.id,
           createdById: req.user.id,
           subjectId: course.subjectId,

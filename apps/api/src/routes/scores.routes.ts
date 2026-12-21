@@ -66,12 +66,13 @@ router.get("/course/:courseId", async (req: any, res) => {
       ? await prisma.manualScore.findMany({ where: { courseId: course.id, period, title } })
       : [];
     const byUser = new Map(rows.map((r) => [r.studentUserId, r]));
-    const titles = await prisma.manualScore.groupBy({ by: ["title"], where: { courseId: course.id, period }, _count: { _all: true }, _max: { maxScore: true } });
+    const titles = await prisma.manualScore.groupBy({ by: ["title", "kind"], where: { courseId: course.id, period }, _count: { _all: true }, _max: { maxScore: true } });
     const anyRow: any = rows[0];
     return success(res, {
       course: { id: course.id, title: course.title }, period, title,
       maxScore: anyRow ? Number(anyRow.maxScore) : 100,
-      assessments: titles.map((t) => ({ title: t.title, count: t._count._all, maxScore: Number(t._max.maxScore || 100) })),
+      kind: anyRow ? anyRow.kind : "TEST",
+      assessments: titles.map((t) => ({ title: t.title, kind: t.kind, count: t._count._all, maxScore: Number(t._max.maxScore || 100) })),
       students: users.map((u: any) => {
         const r: any = byUser.get(u.id);
         return { userId: u.id, name: `${u.firstName} ${u.lastName}`.trim(), idNumber: u.studentProfile?.matricNumber || "", score: r ? Number(r.score) : null };
@@ -87,6 +88,7 @@ const saveSchema = z.object({
   period: z.string().regex(/^\d{4}-Q[1-4]$/),
   title: z.string().trim().min(1).max(60),
   maxScore: z.coerce.number().min(1).max(1000),
+  kind: z.enum(["TEST", "EXAM"]).default("TEST"),
   scores: z.record(z.string(), z.union([z.null(), z.literal(""), z.coerce.number()]))
 });
 
@@ -96,7 +98,7 @@ router.put("/course/:courseId", async (req: any, res) => {
   try {
     const course = await ownCourse(req, String(req.params.courseId));
     if (!course) return failure(res, "Course not found, or it is not yours.", 404);
-    const { period, title, maxScore } = p.data;
+    const { period, title, maxScore, kind } = p.data;
     const ops: any[] = [];
     let saved = 0;
     for (const [userId, raw] of Object.entries(p.data.scores)) {
@@ -109,8 +111,8 @@ router.put("/course/:courseId", async (req: any, res) => {
       if (!Number.isFinite(score) || score < 0 || score > maxScore) return failure(res, `A score must be between 0 and ${maxScore}.`, 422);
       ops.push(prisma.manualScore.upsert({
         where: { courseId_studentUserId_period_title: key },
-        create: { ...key, score, maxScore, enteredById: req.user.id },
-        update: { score, maxScore, enteredById: req.user.id }
+        create: { ...key, score, maxScore, kind, enteredById: req.user.id },
+        update: { score, maxScore, kind, enteredById: req.user.id }
       }));
       saved++;
     }
