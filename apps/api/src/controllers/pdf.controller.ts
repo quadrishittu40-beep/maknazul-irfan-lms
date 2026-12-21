@@ -1000,14 +1000,22 @@ async function overallPosition(sp: any): Promise<{ text: string; of: number } | 
       const ids = peers.map((x) => x.userId);
       if (!ids.length) return null;
       const [att, man] = await Promise.all([
-        prisma.testAttempt.findMany({ where: { studentId: { in: ids }, status: "SUBMITTED" }, select: { studentId: true, percentage: true } }),
-        prisma.manualScore.findMany({ where: { studentUserId: { in: ids } }, select: { studentUserId: true, score: true, maxScore: true } })
+        prisma.testAttempt.findMany({ where: { studentId: { in: ids }, status: "SUBMITTED" }, select: { studentId: true, percentage: true, test: { select: { courseId: true, kind: true } } } }),
+        prisma.manualScore.findMany({ where: { studentUserId: { in: ids } }, select: { studentUserId: true, courseId: true, score: true, maxScore: true, kind: true } })
       ]);
-      const acc = new Map<string, { sum: number; n: number }>();
-      const add = (id: string, pct: number) => { const e = acc.get(id) || { sum: 0, n: 0 }; e.sum += pct; e.n++; acc.set(id, e); };
-      att.forEach((a) => add(a.studentId, a.percentage !== null ? Number(a.percentage) : 0));
-      man.forEach((m) => add(m.studentUserId, Math.max(0, Math.min(100, (Number(m.score) / (Number(m.maxScore) || 100)) * 100))));
-      const avgs = Array.from(acc.entries()).map(([id, e]) => ({ id, avg: e.sum / e.n })).sort((a, b) => b.avg - a.avg);
+      // each student: per course, tests count 30 and exams 70; the overall figure is the average of the courses
+      const acc = new Map<string, Map<string, KindPcts>>();
+      const add = (id: string, course: string, exam: boolean, pct: number) => {
+        const cm = acc.get(id) || new Map<string, KindPcts>();
+        const k = cm.get(course) || { test: [], exam: [] };
+        (exam ? k.exam : k.test).push(pct);
+        cm.set(course, k); acc.set(id, cm);
+      };
+      att.forEach((a) => add(a.studentId, a.test.courseId || "none", isExamKind(a.test.kind), a.percentage !== null ? Number(a.percentage) : 0));
+      man.forEach((m) => add(m.studentUserId, m.courseId, isExamKind(m.kind), Math.max(0, Math.min(100, (Number(m.score) / (Number(m.maxScore) || 100)) * 100))));
+      const avgs = Array.from(acc.entries())
+        .map(([id, cm]) => { const ps = Array.from(cm.values()).map((k) => weightedScore(k).pct); return { id, avg: ps.reduce((t, n) => t + n, 0) / ps.length }; })
+        .sort((a, b) => b.avg - a.avg);
       const mine = avgs.find((x) => x.id === sp.userId);
       if (!mine) return { of: avgs.length, pos: 0 };
       const pos = avgs.filter((x) => x.avg > mine.avg + 0.005).length + 1;
@@ -1045,14 +1053,16 @@ export async function reportCardPdf(req: AuthenticatedRequest, res: Response) {
         status: "SUBMITTED",
         ...(me.role === "TEACHER" && me.id !== targetId ? { test: { course: { teacherId: me.id } } } : {})
       },
-      include: { test: { select: { courseId: true, course: { select: { title: true } } } } }
+      include: { test: { select: { courseId: true, kind: true, course: { select: { title: true } } } } }
     });
 
-    const byCourse = new Map<string, { title: string; pcts: number[]; passed: number }>();
+    const byCourse = new Map<string, { title: string; pcts: number[]; kinds: KindPcts; passed: number }>();
     attempts.forEach((a) => {
       const key = a.test.courseId || "none";
-      const entry = byCourse.get(key) || { title: a.test.course?.title || "General", pcts: [], passed: 0 };
-      entry.pcts.push(a.percentage !== null ? Number(a.percentage) : 0);
+      const entry = byCourse.get(key) || { title: a.test.course?.title || "General", pcts: [], kinds: { test: [], exam: [] }, passed: 0 };
+      const apct = a.percentage !== null ? Number(a.percentage) : 0;
+      entry.pcts.push(apct);
+      (isExamKind((a.test as any).kind) ? entry.kinds.exam : entry.kinds.test).push(apct);
       if (a.passed) entry.passed++;
       byCourse.set(key, entry);
     });
@@ -1072,8 +1082,9 @@ export async function reportCardPdf(req: AuthenticatedRequest, res: Response) {
         if (me.role === "TEACHER" && me.id !== targetId && c.teacherId !== me.id) return;
         const max = Number(m.maxScore) || 100;
         const pct = Math.max(0, Math.min(100, (Number(m.score) / max) * 100));
-        const entry = byCourse.get(m.courseId) || { title: c.title, pcts: [], passed: 0 };
+        const entry = byCourse.get(m.courseId) || { title: c.title, pcts: [], kinds: { test: [], exam: [] }, passed: 0 };
         entry.pcts.push(pct);
+        (isExamKind((m as any).kind) ? entry.kinds.exam : entry.kinds.test).push(pct);
         if (pct >= 50) entry.passed++;
         byCourse.set(m.courseId, entry);
         manualCount++;
@@ -1095,12 +1106,11 @@ export async function reportCardPdf(req: AuthenticatedRequest, res: Response) {
       }
     }
     const rows = Array.from(byCourse.entries()).map(([cid, c]) => {
-      const avg = c.pcts.reduce((t, n) => t + n, 0) / c.pcts.length;
-      return { title: c.title, taken: c.pcts.length, avg, best: Math.max(...c.pcts), passed: c.passed, grade: gradeFor(avg), position: positions.get(cid) || "-" };
+      const w = weightedScore(c.kinds);
+      return { title: c.title, taken: c.pcts.length, test30: w.test30, exam70: w.exam70, total: w.total, avg: w.pct, grade: gradeFor(w.pct), position: positions.get(cid) || "-" };
     });
-    const overall = nScores
-      ? (attempts.reduce((t, a) => t + (a.percentage !== null ? Number(a.percentage) : 0), 0) + manualPctSum) / nScores
-      : 0;
+    // overall average: the average of the course results (each worked out with tests 30 and exams 70)
+    const overall = rows.length ? rows.reduce((t, r) => t + r.avg, 0) / rows.length : 0;
 
     // live class attendance for the student's enrolled courses
     let attendedCount = 0;
@@ -1251,13 +1261,12 @@ export async function reportCardPdf(req: AuthenticatedRequest, res: Response) {
     }
     y += 20;
     const cols = [
-      { t: "Course", x: 50, w: 170 },
-      { t: "Tests", x: 222, w: 38 },
-      { t: "Average", x: 262, w: 58 },
-      { t: "Best", x: 322, w: 46 },
-      { t: "Passed", x: 370, w: 50 },
-      { t: "Grade", x: 422, w: 44 },
-      { t: "Position", x: 468, w: 82 }
+      { t: "Course", x: 50, w: 190 },
+      { t: "Test /30", x: 242, w: 56 },
+      { t: "Exam /70", x: 300, w: 60 },
+      { t: "Total /100", x: 362, w: 66 },
+      { t: "Grade", x: 430, w: 44 },
+      { t: "Position", x: 476, w: 74 }
     ];
     doc.rect(50, y - 3, 500, 18).fill(GREEN);
     doc.fillColor("#ffffff").font("Body-Bold").fontSize(9);
@@ -1271,14 +1280,13 @@ export async function reportCardPdf(req: AuthenticatedRequest, res: Response) {
       if (i % 2 === 0) doc.rect(50, y - 3, 500, ROW_H).fill("#f3f7f5");
       doc.fillColor("#111111").font("Body").fontSize(9);
       doc.text(r.title, cols[0].x + 3, y, { width: cols[0].w - 6, height: 12, ellipsis: true, lineBreak: false });
-      doc.text(String(r.taken), cols[1].x + 3, y, { width: cols[1].w, lineBreak: false });
-      doc.text(`${r.avg.toFixed(1)}%`, cols[2].x + 3, y, { width: cols[2].w, lineBreak: false });
-      doc.text(`${r.best.toFixed(0)}%`, cols[3].x + 3, y, { width: cols[3].w, lineBreak: false });
-      doc.text(`${r.passed}/${r.taken}`, cols[4].x + 3, y, { width: cols[4].w, lineBreak: false });
+      doc.text(r.test30 === null ? "-" : r.test30.toFixed(1), cols[1].x + 3, y, { width: cols[1].w, lineBreak: false });
+      doc.text(r.exam70 === null ? "-" : r.exam70.toFixed(1), cols[2].x + 3, y, { width: cols[2].w, lineBreak: false });
+      doc.font("Body-Bold").text(r.total.toFixed(1), cols[3].x + 3, y, { width: cols[3].w, lineBreak: false });
       doc.font("Body-Bold").fillColor(r.grade === "F" || r.grade === "E" ? "#a12626" : "#176b3a")
-        .text(r.grade, cols[5].x + 3, y, { width: cols[5].w, lineBreak: false });
+        .text(r.grade, cols[4].x + 3, y, { width: cols[4].w, lineBreak: false });
       doc.font("Body").fillColor("#111111")
-        .text(r.position, cols[6].x + 3, y, { width: cols[6].w, lineBreak: false });
+        .text(r.position, cols[5].x + 3, y, { width: cols[5].w, lineBreak: false });
       y += ROW_H;
     });
 
@@ -1375,7 +1383,7 @@ export async function reportCardPdf(req: AuthenticatedRequest, res: Response) {
     drawStamp(doc, w - 120, fy + 92, 56);
 
     doc.font("Body").fontSize(7.5).fillColor(GREY).text(
-      "Grade scale: A 70-100   B 60-69   C 50-59   D 40-49   E 30-39   F below 30.  Attendance counts live classes joined through the portal.",
+      "Tests carry 30 marks and exams 70 marks.  Grade: A 70-100  B 60-69  C 50-59  D 40-49  E 30-39  F below 30.",
       50, h - 40, { width: w - 100, align: "center" }
     );
     doc.end();
@@ -1395,6 +1403,21 @@ function ordinal(n: number): string {
   return `${n}${["th", "st", "nd", "rd"][n % 10 > 3 ? 0 : n % 10]}`;
 }
 
+/* Tests carry 30 marks and exams carry 70 marks. Several tests (or exams) are averaged first. */
+type KindPcts = { test: number[]; exam: number[] };
+const isExamKind = (k?: string | null) => String(k || "").toUpperCase() === "EXAM";
+function weightedScore(k: KindPcts) {
+  const av = (a: number[]) => a.reduce((t, n) => t + n, 0) / a.length;
+  const t = k.test.length ? av(k.test) : null;
+  const e = k.exam.length ? av(k.exam) : null;
+  const test30 = t === null ? null : t * 0.3;
+  const exam70 = e === null ? null : e * 0.7;
+  const total = (test30 ?? 0) + (exam70 ?? 0);
+  const avail = (t !== null ? 30 : 0) + (e !== null ? 70 : 0);
+  // grade and position use the share of the marks available so far (so a student with no exam yet is not marked down)
+  return { test30, exam70, total, pct: avail ? (total / avail) * 100 : 0 };
+}
+
 async function courseStats(courseId: string) {
   const [enrol, attempts, manual] = await Promise.all([
     prisma.courseEnrollment.findMany({
@@ -1403,22 +1426,26 @@ async function courseStats(courseId: string) {
     }),
     prisma.testAttempt.findMany({
       where: { status: "SUBMITTED", test: { courseId } },
-      select: { studentId: true, percentage: true, passed: true }
+      select: { studentId: true, percentage: true, passed: true, test: { select: { kind: true } } }
     }),
     // scores entered by teachers also count towards the position
-    prisma.manualScore.findMany({ where: { courseId }, select: { studentUserId: true, score: true, maxScore: true } }).catch(() => [] as any[])
+    prisma.manualScore.findMany({ where: { courseId }, select: { studentUserId: true, score: true, maxScore: true, kind: true } }).catch(() => [] as any[])
   ]);
-  const per = new Map<string, { pcts: number[]; passed: number }>();
+  const per = new Map<string, { pcts: number[]; kinds: KindPcts; passed: number }>();
+  const slot = (id: string) => per.get(id) || { pcts: [], kinds: { test: [], exam: [] }, passed: 0 };
   attempts.forEach((a) => {
-    const e = per.get(a.studentId) || { pcts: [], passed: 0 };
-    e.pcts.push(a.percentage !== null ? Number(a.percentage) : 0);
+    const e = slot(a.studentId);
+    const pct = a.percentage !== null ? Number(a.percentage) : 0;
+    e.pcts.push(pct);
+    (isExamKind((a as any).test?.kind) ? e.kinds.exam : e.kinds.test).push(pct);
     if (a.passed) e.passed++;
     per.set(a.studentId, e);
   });
   (manual as any[]).forEach((m) => {
-    const e = per.get(m.studentUserId) || { pcts: [], passed: 0 };
+    const e = slot(m.studentUserId);
     const pct = Math.max(0, Math.min(100, (Number(m.score) / (Number(m.maxScore) || 100)) * 100));
     e.pcts.push(pct);
+    (isExamKind(m.kind) ? e.kinds.exam : e.kinds.test).push(pct);
     if (pct >= 50) e.passed++;
     per.set(m.studentUserId, e);
   });
@@ -1433,7 +1460,7 @@ async function courseStats(courseId: string) {
   ];
   const rows = people.map((u) => {
     const p = per.get(u.id);
-    const avg = p ? p.pcts.reduce((t, n) => t + n, 0) / p.pcts.length : null;
+    const avg = p ? weightedScore(p.kinds).pct : null;
     return {
       userId: u.id,
       name: `${u.firstName} ${u.lastName}`.trim(),

@@ -152,6 +152,7 @@ export async function getTeacherCourse(
             title: true,
             durationMinutes: true,
             published: true,
+            kind: true,
             _count: { select: { questions: true, attempts: true } }
           }
         },
