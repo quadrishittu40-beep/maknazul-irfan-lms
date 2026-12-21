@@ -547,6 +547,9 @@ model Test {
 
   title String
 
+  // TEST carries 30 marks, EXAM carries 70 marks on the report card
+  kind String @default("TEST")
+
   description String?
 
   courseId String
@@ -1447,6 +1450,8 @@ model ManualScore {
   id String @id @default(cuid())
 
   courseId String
+
+  kind String @default("TEST")
 
   studentUserId String
 
