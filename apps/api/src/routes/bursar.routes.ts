@@ -131,6 +131,62 @@ router.get("/owing", async (req, res) => {
   }
 });
 
+/* Exam fee: every student, paid and unpaid, for one exam session */
+router.get("/exam-fees", async (req, res) => {
+  try {
+    const sessions = await prisma.examSession.findMany({
+      orderBy: { createdAt: "desc" },
+      select: { id: true, title: true, session: true, term: true, fee: true, active: true }
+    });
+    const picked = sessions.find((x) => x.id === String(req.query.sessionId || "")) || sessions.find((x) => x.active) || sessions[0];
+    if (!picked) return success(res, { sessions: [], selected: null, paid: [], unpaid: [], totals: null });
+    const [students, regs] = await Promise.all([
+      prisma.studentProfile.findMany({
+        where: { status: { in: ["APPROVED", "ENROLLED"] as any }, user: { isActive: true } },
+        select: {
+          id: true, matricNumber: true, guardianName: true, guardianPhone: true,
+          user: { select: { firstName: true, lastName: true, phone: true } },
+          level: { select: { name: true } }
+        },
+        orderBy: { createdAt: "asc" }
+      }),
+      prisma.examRegistration.findMany({
+        where: { examSessionId: picked.id },
+        select: { studentId: true, status: true, amount: true, paidAt: true, provider: true, reference: true }
+      })
+    ]);
+    const regBy = new Map(regs.map((r) => [r.studentId, r]));
+    const fee = Number(picked.fee);
+    const paid: any[] = [];
+    const unpaid: any[] = [];
+    for (const st of students) {
+      const r = regBy.get(st.id);
+      const base = {
+        name: `${st.user.firstName} ${st.user.lastName}`.trim(),
+        id: st.matricNumber || "",
+        level: st.level?.name || "",
+        phone: st.user.phone || st.guardianPhone || "",
+        guardian: [st.guardianName, st.guardianPhone].filter(Boolean).join(" ")
+      };
+      if (r && r.status === "PAID") {
+        paid.push({ ...base, amount: Number(r.amount), paidAt: r.paidAt, method: String(r.provider).replace("_", " "), reference: r.reference });
+      } else {
+        unpaid.push({ ...base, amount: fee, state: r ? "Started, not paid" : "Not started" });
+      }
+    }
+    const paidTotal = paid.reduce((t, x) => t + x.amount, 0);
+    return success(res, {
+      sessions: sessions.map((x) => ({ id: x.id, title: `${x.title} (${x.session})`, fee: Number(x.fee), active: x.active })),
+      selected: { id: picked.id, title: `${picked.title} (${picked.session})`, fee },
+      paid, unpaid,
+      totals: { students: students.length, paidCount: paid.length, unpaidCount: unpaid.length, collected: paidTotal, outstanding: unpaid.length * fee }
+    });
+  } catch (e) {
+    console.error("bursar exam-fees error:", e);
+    return failure(res, "Unable to load the exam fee list.", 500);
+  }
+});
+
 router.post("/email-report", async (req: any, res) => {
   try {
     const range = parseRange(req.query);
