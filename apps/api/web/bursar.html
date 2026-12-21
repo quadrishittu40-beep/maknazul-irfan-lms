@@ -88,6 +88,7 @@
   <div class="tabs">
     <button type="button" class="tab on" id="tabTx">Transactions</button>
     <button type="button" class="tab" id="tabOwe">Who owes</button>
+    <button type="button" class="tab" id="tabExam">Exam fee</button>
   </div>
 
   <div class="panel" id="txPanel">
@@ -107,6 +108,12 @@
   <div class="panel" id="owePanel" hidden>
     <h2 id="oweTitle">Students who owe</h2>
     <div id="oweList"><div class="empty">Loading...</div></div>
+  </div>
+
+  <div class="panel" id="examPanel" hidden>
+    <h2>Exam fee: paid and unpaid</h2>
+    <select id="examSess" style="width:100%;padding:10px;border:1px solid #cfd8d3;border-radius:8px;font-size:14px;margin:6px 0"></select>
+    <div id="examList"><div class="empty">Loading...</div></div>
   </div>
 </main>
 
@@ -226,6 +233,25 @@
     }).catch(function (e) { $("oweList").innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; });
   }
 
+  function loadExam() {
+    $("examList").innerHTML = '<div class="empty">Loading...</div>';
+    get("/exam-fees" + ($("examSess").value ? "?sessionId=" + encodeURIComponent($("examSess").value) : "")).then(function (d) {
+      if (!d.selected) { $("examList").innerHTML = '<div class="empty">No exam has been set up yet.</div>'; return; }
+      if (!$("examSess").dataset.done) {
+        d.sessions.forEach(function (x) { var o = document.createElement("option"); o.value = x.id; o.textContent = x.title + " - " + naira(x.fee); $("examSess").appendChild(o); });
+        $("examSess").dataset.done = "1"; $("examSess").value = d.selected.id;
+      }
+      var t = d.totals;
+      function row(o, isPaid) {
+        return '<div class="txn"><div class="who">' + esc(o.name) + (o.id ? ' <span style="font-weight:normal;color:#5b6b64">(' + esc(o.id) + ')</span>' : "") + '</div><div class="amt">' + naira(o.amount) + '</div>' +
+          '<div class="sub">' + esc(o.level) + (isPaid ? " - Paid" + (o.paidAt ? " " + new Date(o.paidAt).toLocaleDateString("en-GB") : "") + " (" + esc(o.method) + ")" : " - " + esc(o.state) + (o.phone ? " - " + esc(o.phone) : "") + (o.guardian ? '<br>Guardian: ' + esc(o.guardian) : "")) + '</div><div></div></div>';
+      }
+      $("examList").innerHTML = '<div class="msg" style="color:#334">Exam fee ' + naira(d.selected.fee) + ' per student. ' + t.paidCount + ' paid (' + naira(t.collected) + '), ' + t.unpaidCount + ' unpaid (' + naira(t.outstanding) + ').</div>' +
+        '<h3 style="margin:12px 0 4px;font-size:14px;color:#b45309">Unpaid (' + t.unpaidCount + ')</h3>' + (d.unpaid.length ? d.unpaid.map(function (o) { return row(o, false); }).join("") : '<div class="empty">Everyone has paid.</div>') +
+        '<h3 style="margin:14px 0 4px;font-size:14px;color:#047857">Paid (' + t.paidCount + ')</h3>' + (d.paid.length ? d.paid.map(function (o) { return row(o, true); }).join("") : '<div class="empty">No one has paid yet.</div>');
+    }).catch(function (e) { $("examList").innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; });
+  }
+
   function reloadAll() { page = 1; loadSummary(); loadTx(); if (!$("owePanel").hidden) loadOwe(); }
 
   $("period").addEventListener("change", function () { $("customBox").hidden = this.value !== "custom"; if (this.value !== "custom") reloadAll(); });
@@ -235,8 +261,14 @@
   $("fQ").addEventListener("input", function () { clearTimeout(timer); timer = setTimeout(function () { page = 1; loadTx(); }, 400); });
   $("prev").onclick = function () { if (page > 1) { page--; loadTx(); } };
   $("next").onclick = function () { page++; loadTx(); };
-  $("tabTx").onclick = function () { $("tabTx").classList.add("on"); $("tabOwe").classList.remove("on"); $("txPanel").hidden = false; $("owePanel").hidden = true; };
-  $("tabOwe").onclick = function () { $("tabOwe").classList.add("on"); $("tabTx").classList.remove("on"); $("txPanel").hidden = true; $("owePanel").hidden = false; loadOwe(); };
+  function showTab(which) {
+    ["Tx", "Owe", "Exam"].forEach(function (k) { $("tab" + k).classList.toggle("on", k === which); });
+    $("txPanel").hidden = which !== "Tx"; $("owePanel").hidden = which !== "Owe"; $("examPanel").hidden = which !== "Exam";
+  }
+  $("tabTx").onclick = function () { showTab("Tx"); };
+  $("tabOwe").onclick = function () { showTab("Owe"); loadOwe(); };
+  $("tabExam").onclick = function () { showTab("Exam"); loadExam(); };
+  $("examSess").addEventListener("change", loadExam);
 
   $("mailBtn").onclick = function () {
     var b = this; b.disabled = true; note("Sending...");
