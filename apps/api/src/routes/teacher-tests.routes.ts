@@ -7,7 +7,11 @@ import { requireRole } from "../middleware/role";
 import { fileToText, generateBuiltIn, generateWithAI, aiConfigured } from "../services/examgen.service";
 
 const router = Router();
-router.use(requireAuth, requireRole("TEACHER", "ADMIN"));
+router.use(requireAuth);
+/* Only teachers create or change tests; the admin can look but not change */
+router.use((req, res, next) =>
+  req.method === "GET" ? requireRole("TEACHER", "ADMIN")(req, res, next) : requireRole("TEACHER")(req, res, next)
+);
 
 /* A teacher may only manage tests in courses assigned to them; the admin may manage all */
 async function ownedCourse(user: any, courseId: string) {

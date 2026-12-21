@@ -45,13 +45,13 @@ router.get(
 
 router.post(
   "/questions",
-  requireRole("ADMIN", "TEACHER"),
+  requireRole("TEACHER"),
   createQuestion
 );
 
 router.patch(
   "/questions/:id",
-  requireRole("ADMIN", "TEACHER"),
+  requireRole("TEACHER"),
   updateQuestion
 );
 
@@ -73,13 +73,13 @@ router.get(
 
 router.post(
   "/tests",
-  requireRole("ADMIN", "TEACHER"),
+  requireRole("TEACHER"),
   createTest
 );
 
 router.patch(
   "/tests/:id",
-  requireRole("ADMIN", "TEACHER"),
+  requireRole("TEACHER"),
   updateTest
 );
 
@@ -91,7 +91,7 @@ router.patch(
 
 router.post(
   "/tests/:testId/questions",
-  requireRole("ADMIN", "TEACHER"),
+  requireRole("TEACHER"),
   addQuestionToTest
 );
 

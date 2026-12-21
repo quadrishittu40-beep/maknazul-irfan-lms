@@ -10,7 +10,10 @@ import { currentPeriod } from "../services/termfee.service";
 
 const router = Router();
 router.use(requireAuth);
-router.use(requireRole("ADMIN", "TEACHER"));
+/* Only teachers enter or change results; the admin can look but not change */
+router.use((req, res, next) =>
+  req.method === "GET" ? requireRole("ADMIN", "TEACHER")(req, res, next) : requireRole("TEACHER")(req, res, next)
+);
 
 function cleanPeriod(p: any): string {
   const s = String(p || "");

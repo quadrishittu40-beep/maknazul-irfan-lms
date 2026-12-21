@@ -13,7 +13,7 @@ import { parseMcq } from "../services/mcqparse.service";
 
 const router = Router();
 router.use(requireAuth);
-router.use(requireRole("ADMIN", "TEACHER"));
+router.use(requireRole("TEACHER"));
 
 const MAX_TEXT = 60000;
 
