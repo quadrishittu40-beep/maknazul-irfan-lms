@@ -73,6 +73,9 @@ export function parseMcq(raw: string): { questions: ParsedQuestion[]; skipped: n
   const lines = String(raw || "")
     .replace(/\r/g, "\n")
     .replace(/\u00a0/g, " ")
+    .replace(/\\([.)(\]\[*_#>|:-])/g, "$1") // markdown escapes such as "1\\."
+    .replace(/^\s*#{1,6}\s+/gm, "")
+    .replace(/\*\*/g, "")
     .split("\n")
     .flatMap((l) => splitInline(l.replace(/\t/g, " ").trimEnd()));
 
@@ -81,6 +84,7 @@ export function parseMcq(raw: string): { questions: ParsedQuestion[]; skipped: n
   let skipped = 0;
   let cur: Draft | null = null;
   let inKey = false;
+  let keyBlob = "";
 
   const finish = () => {
     if (!cur) return;
@@ -112,6 +116,7 @@ export function parseMcq(raw: string): { questions: ParsedQuestion[]; skipped: n
     if (KEY_HEAD_RE.test(t)) { finish(); inKey = true; continue; }
     if (inKey || (!cur && KEY_LINE_RE.test(digits(t)))) {
       const d = digits(t);
+      if (inKey) keyBlob += " " + d + "\n";
       if (KEY_LINE_RE.test(d) || inKey) {
         let m: RegExpExecArray | null;
         KEY_PAIR_RE.lastIndex = 0;
@@ -168,6 +173,18 @@ export function parseMcq(raw: string): { questions: ParsedQuestion[]; skipped: n
     else cur.text += " " + t;
   }
   finish();
+
+  // Answer key laid out as a table or in columns ("| 1 | B | 14 | D |", "6C19A", one cell per line):
+  // read the whole key block as a stream of numbers and single letters, and pair each number with the letter after it.
+  if (keyBlob) {
+    const toks: { n?: number; l?: string }[] = [];
+    const TOK = /(\d{1,3})|(?<![A-Za-z])([A-Fa-f])(?![A-Za-z])/g;
+    let m: RegExpExecArray | null;
+    while ((m = TOK.exec(keyBlob))) toks.push(m[1] ? { n: Number(m[1]) } : { l: m[2] });
+    for (let i = 0; i + 1 < toks.length; i++) {
+      if (toks[i].n !== undefined && toks[i + 1].l !== undefined && !keyMap.has(toks[i].n!)) keyMap.set(toks[i].n!, letterIndex(toks[i + 1].l!));
+    }
+  }
 
   out.forEach((q) => {
     if (q.needsAnswer && q.number !== null && keyMap.has(q.number)) {
