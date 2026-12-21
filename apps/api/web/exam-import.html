@@ -52,6 +52,8 @@
     <h2>1. The test</h2>
     <label for="course">Course</label>
     <select id="course"><option value="">Loading...</option></select>
+    <label for="kind">Is this a test or an exam?</label>
+    <select id="kind"><option value="TEST">Test (carries 30 marks)</option><option value="EXAM">Exam (carries 70 marks)</option></select>
     <label for="title">Test / exam name</label>
     <input type="text" id="title" maxlength="120" placeholder="Example: First Quarter Exam">
     <div class="grid3">
@@ -182,7 +184,7 @@
     }
     var b = $("createBtn"); b.disabled = true;
     call("POST", "/course/" + encodeURIComponent($("course").value) + "/create", {
-      title: $("title").value.trim(), durationMinutes: Number($("dur").value) || 30, passMark: Number($("pass").value) || 0, maxAttempts: Number($("att").value) || 1,
+      kind: $("kind").value, title: $("title").value.trim(), durationMinutes: Number($("dur").value) || 30, passMark: Number($("pass").value) || 0, maxAttempts: Number($("att").value) || 1,
       questions: qs.map(function (q) { return { text: q.text.trim(), type: q.type, explanation: (q.explanation || "").trim() || null, options: q.options.map(function (o) { return { text: o.text.trim(), isCorrect: !!o.isCorrect }; }) }; })
     }).then(function (d) {
       note(d.added + " questions saved as a draft test. It is NOT visible to students until you publish it.", false, "msg2");

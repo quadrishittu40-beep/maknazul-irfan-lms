@@ -52,6 +52,8 @@
       <div><label for="period">Quarter</label><select id="period"></select></div>
       <div><label for="max">Total marks</label><input type="number" id="max" min="1" max="1000" value="100" inputmode="numeric"></div>
     </div>
+    <label for="kind">Is this a test or an exam?</label>
+    <select id="kind"><option value="TEST">Test / assignment (carries 30 marks on the report card)</option><option value="EXAM">Exam (carries 70 marks on the report card)</option></select>
     <label for="title">Name of the test, assignment or exam</label>
     <input type="text" id="title" maxlength="60" list="presets" placeholder="Example: Class Test 1, Final Exam">
     <datalist id="presets">
@@ -121,9 +123,9 @@
   function chips(list) {
     var box = $("existing");
     if (!list.length) { box.innerHTML = '<span class="empty">Nothing yet for this quarter.</span>'; return; }
-    box.innerHTML = list.map(function (a, i) { return '<button type="button" class="chip" data-i="' + i + '">' + esc(a.title) + " (" + a.count + ")</button>"; }).join("");
+    box.innerHTML = list.map(function (a, i) { return '<button type="button" class="chip" data-i="' + i + '">' + (a.kind === "EXAM" ? "[Exam] " : "[Test] ") + esc(a.title) + " (" + a.count + ")</button>"; }).join("");
     Array.prototype.forEach.call(box.querySelectorAll(".chip"), function (b) {
-      b.onclick = function () { var a = list[Number(b.getAttribute("data-i"))]; $("title").value = a.title; $("max").value = a.maxScore; show(); };
+      b.onclick = function () { var a = list[Number(b.getAttribute("data-i"))]; $("title").value = a.title; $("max").value = a.maxScore; $("kind").value = a.kind === "EXAM" ? "EXAM" : "TEST"; show(); };
     });
   }
 
@@ -141,7 +143,7 @@
     call("GET", "/course/" + encodeURIComponent(cid) + "?period=" + encodeURIComponent($("period").value) + "&title=" + encodeURIComponent(title)).then(function (d) {
       data = d; note("");
       chips(d.assessments);
-      if (d.assessments.some(function (a) { return a.title === title; })) $("max").value = d.maxScore;
+      if (d.assessments.some(function (a) { return a.title === title; })) { $("max").value = d.maxScore; $("kind").value = d.kind === "EXAM" ? "EXAM" : "TEST"; }
       $("listTitle").textContent = "2. Scores: " + title + " (" + d.course.title + ")";
       $("listPanel").hidden = false;
       if (!d.students.length) { $("students").innerHTML = '<div class="empty">No students are enrolled in this course yet.</div>'; return; }
@@ -219,7 +221,7 @@
   $("saveBtn").onclick = function () {
     if (!data) return;
     var b = this; b.disabled = true; note("Saving...");
-    call("PUT", "/course/" + encodeURIComponent(data.course.id), { period: $("period").value, title: $("title").value.trim(), maxScore: Number($("max").value) || 100, scores: collect() })
+    call("PUT", "/course/" + encodeURIComponent(data.course.id), { period: $("period").value, title: $("title").value.trim(), maxScore: Number($("max").value) || 100, kind: $("kind").value, scores: collect() })
       .then(function (d) { note("Saved. " + d.saved + " scores recorded. They now count on the report cards."); refreshChips(); })
       .catch(function (e) { note(e.message, true); }).then(function () { b.disabled = false; });
   };

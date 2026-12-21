@@ -1527,102 +1527,65 @@ async function loadTests() {
 
     }
 
-    const table =
-      document.createElement("div");
-
-    table.className =
-      "table-wrapper";
-
-    table.innerHTML = `
-
-      <table>
-
-        <thead>
-          <tr>
-            <th>Test</th>
-            <th>Course</th>
-            <th>Duration</th>
-            <th>Pass Mark</th>
-            <th>Status</th>
-            <th>Action</th>
-          </tr>
-        </thead>
-
-        <tbody id="teacherTestsBody"></tbody>
-
-      </table>
-
-    `;
-
     container.innerHTML = "";
 
-    container.appendChild(table);
+    const segments = [
+      { label: "Tests (30 marks)", list: tests.filter(t => String(t?.kind || "TEST").toUpperCase() !== "EXAM") },
+      { label: "Exams (70 marks)", list: tests.filter(t => String(t?.kind || "").toUpperCase() === "EXAM") }
+    ];
 
-    const body =
-      document.getElementById(
-        "teacherTestsBody"
-      );
+    segments.forEach(seg => {
 
-    tests.forEach(test => {
+      const head = document.createElement("h3");
+      head.textContent = seg.label + " (" + seg.list.length + ")";
+      head.style.cssText = "color:#064e3b;font-size:16px;margin:14px 0 8px";
+      container.appendChild(head);
 
-      const courseName =
-        test?.course?.title ||
-        test?.course?.name ||
-        "—";
+      if (!seg.list.length) {
+        const none = document.createElement("div");
+        none.className = "empty";
+        none.textContent = "None yet.";
+        container.appendChild(none);
+        return;
+      }
 
-      const row =
-        document.createElement("tr");
-
-      row.innerHTML = `
-
-        <td>
-          ${escapeHtml(
-            test?.title ||
-            test?.name ||
-            "Untitled Test"
-          )}
-        </td>
-
-        <td>
-          ${escapeHtml(courseName)}
-        </td>
-
-        <td>
-          ${escapeHtml(
-            String(
-              test?.durationMinutes ??
-              test?.duration ??
-              20
-            )
-          )}
-          min
-        </td>
-
-        <td>
-          ${escapeHtml(
-            String(
-              test?.passMark ??
-              50
-            )
-          )}%
-        </td>
-
-        <td>
-          <span class="badge green">
-            ${escapeHtml(
-              test?.status ||
-              "ACTIVE"
-            )}
-          </span>
-        </td>
-
-        <td>
-<span style="font-size:11px;color:#777">View only</span>
-        </td>
-
+      const table = document.createElement("div");
+      table.className = "table-wrapper";
+      table.innerHTML = `
+        <table>
+          <thead>
+            <tr>
+              <th>Title</th>
+              <th>Course</th>
+              <th>Duration</th>
+              <th>Pass Mark</th>
+              <th>Status</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
       `;
+      container.appendChild(table);
+      const body = table.querySelector("tbody");
 
-      body.appendChild(row);
+      seg.list.forEach(test => {
+
+        const courseName = test?.course?.title || test?.course?.name || "—";
+        const row = document.createElement("tr");
+
+        row.innerHTML = `
+          <td>${escapeHtml(test?.title || test?.name || "Untitled")}</td>
+          <td>${escapeHtml(courseName)}</td>
+          <td>${escapeHtml(String(test?.durationMinutes ?? test?.duration ?? 20))} min</td>
+          <td>${escapeHtml(String(test?.passMark ?? 50))}%</td>
+          <td><span class="badge green">${escapeHtml(test?.status || (test?.published ? "PUBLISHED" : "DRAFT"))}</span></td>
+          <td><a href="teacher-course.html?id=${encodeURIComponent(test?.courseId || test?.course?.id || "")}" style="font-size:12px;color:#064e3b;font-weight:bold">Manage</a></td>
+        `;
+
+        body.appendChild(row);
+
+      });
 
     });
 

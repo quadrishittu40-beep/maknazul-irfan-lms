@@ -567,6 +567,24 @@
 
       <a href="exam-register.html" style="display:inline-block;background:#d4af37;color:#1a1a1a;text-decoration:none;font-weight:bold;padding:10px 16px;border-radius:7px;font-size:14px;margin:0 6px 14px 0">Exam Registration</a>
 
+      <div id="examFeeNote" style="display:none;margin:0 0 14px;padding:10px 12px;border-radius:8px;background:#fff7e0;border:1px solid #e6c766;font-size:14px;line-height:1.5"></div>
+      <script>
+      (function () {
+        function esc(t) { return String(t == null ? "" : t).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+        fetch("/api/exam-reg/me", { credentials: "include" }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
+          var d = j && (j.data || j); var box = document.getElementById("examFeeNote");
+          if (!d || !d.sessions || !d.sessions.length || !box) return;
+          box.innerHTML = d.sessions.map(function (s) {
+            var paid = s.registration && s.registration.paid;
+            var fee = s.fee > 0 ? "\u20A6" + Number(s.fee).toLocaleString("en-NG") : "Free";
+            return "<b>Exam fee: " + esc(s.title) + " (" + esc(s.session) + ")</b> &middot; " + fee + " &middot; " +
+              (s.fee <= 0 ? "no fee" : paid ? '<span style="color:#047857;font-weight:bold">Paid</span>' : '<span style="color:#b91c1c;font-weight:bold">Not paid</span> (tap Exam Registration to pay)');
+          }).join("<br>");
+          box.style.display = "block";
+        }).catch(function () {});
+      })();
+      </script>
+
       <div id="testsList" class="cards">
         <div class="loading">
           Loading tests...

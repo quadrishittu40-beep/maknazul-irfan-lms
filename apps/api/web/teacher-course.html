@@ -104,7 +104,7 @@
       <h3 style="color:#064e3b;font-size:16px;margin-bottom:8px">Create a test or exam</h3>
       <div class="row2">
         <div><label for="tType">Type</label>
-          <select id="tType"><option value="Test">Test</option><option value="Exam">Exam</option></select></div>
+          <select id="tType"><option value="Test">Test (30 marks)</option><option value="Exam">Exam (70 marks)</option></select></div>
         <div><label for="tTitle">Title</label><input id="tTitle" placeholder="e.g. First Quarter Test"></div>
       </div>
       <div class="row2">
@@ -373,7 +373,16 @@
     var tl = document.getElementById("testList");
     tl.textContent = "";
     if (!course.tests.length) tl.appendChild(el("p", "No tests or exams for this course yet.", "empty"));
-    course.tests.forEach(function (t) {
+    function segment(label, kind) {
+      var h = el("h3", label);
+      h.style.cssText = "color:#064e3b;font-size:15px;margin:12px 0 6px";
+      tl.appendChild(h);
+    }
+    var segDone = {};
+    var sorted = course.tests.slice().sort(function (a, b) { return (a.kind === "EXAM" ? 1 : 0) - (b.kind === "EXAM" ? 1 : 0); });
+    sorted.forEach(function (t) {
+      var k = t.kind === "EXAM" ? "EXAM" : "TEST";
+      if (!segDone[k]) { segDone[k] = true; segment(k === "EXAM" ? "Exams (70 marks)" : "Tests (30 marks)", k); }
       var wrap = el("div");
       var row = el("div", undefined, "item");
       var left = el("div");
@@ -545,11 +554,11 @@
     try {
       var title = document.getElementById("tTitle").value.trim();
       if (title.length < 2) throw new Error("Enter a title for the test or exam.");
-      var type = document.getElementById("tType").value;
-      if (type === "Exam" && !/^exam/i.test(title)) title = "Exam: " + title;
+      var kind = document.getElementById("tType").value === "Exam" ? "EXAM" : "TEST";
       await api("/teacher-tests/course/" + encodeURIComponent(courseId), {
         method: "POST",
         body: JSON.stringify({
+          kind: kind,
           title: title,
           description: document.getElementById("tDesc").value.trim() || undefined,
           durationMinutes: Number(document.getElementById("tDur").value) || 30,
