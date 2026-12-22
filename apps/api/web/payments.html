@@ -927,7 +927,7 @@
       }
       box.innerHTML = h;
       box.style.display = "block";
-      payments = payments.filter(function (x) { return !x.termFee; }).concat(
+      payments = payments.filter(function (x) { return !x.termFee || x.examFee; }).concat(
         (d.history || []).filter(function (x) { return x.status === "PAID"; }).map(function (x) {
           return {
             id: x.id, termFee: true, receiptUrl: x.receiptUrl,
@@ -942,6 +942,36 @@
     } catch (e) {}
   }
 
+  async function loadExamFees() {
+    try {
+      const r = await api("/exam-reg/me");
+      const d = extractData(r);
+      if (!d || !d.sessions || !d.sessions.length) return;
+      const rows = [];
+      d.sessions.forEach(function (s) {
+        if (!(s.fee > 0)) return;
+        const reg = s.registration;
+        if (reg && reg.paid) {
+          rows.push({
+            id: "exam-" + s.id, termFee: true, examFee: true, receiptUrl: "/api/pdf/receipt/ref/" + encodeURIComponent(reg.reference),
+            course: { title: "Exam Fee - " + s.title + " (" + s.session + ")" }, amount: reg.amount || s.fee, currency: "NGN",
+            reference: reg.reference, status: "PAID", provider: reg.provider === "PAYSTACK" ? "Paystack" : String(reg.provider || "").replace("_", " "),
+            createdAt: reg.paidAt, paidAt: reg.paidAt
+          });
+        } else {
+          rows.push({
+            id: "exam-" + s.id, termFee: true, examFee: true, receiptUrl: "",
+            course: { title: "Exam Fee - " + s.title + " (" + s.session + ")" }, amount: s.fee, currency: "NGN",
+            reference: "Not paid yet", status: "PENDING", provider: "", createdAt: null, paidAt: null
+          });
+        }
+      });
+      payments = payments.filter(function (x) { return !x.examFee; }).concat(rows);
+      renderSummary();
+      renderPayments();
+    } catch (e) {}
+  }
+
   async function init() {
     const authenticated = await loadProfile();
 
@@ -950,7 +980,8 @@
     }
 
     await loadPayments();
-    loadTermFees();
+    await loadTermFees();
+    loadExamFees();
   }
 
   init();
