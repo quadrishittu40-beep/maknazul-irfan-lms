@@ -16,7 +16,7 @@ const BURSAR_SIGNATURE_PATH = path.join(ASSETS, "bursar-signature.png");
 function signatureBlock(doc: any, x: number, y: number, label: string, withImage: boolean) {
   if (withImage) {
     try {
-      if (fs.existsSync(BURSAR_SIGNATURE_PATH)) {
+      if (false && fs.existsSync(BURSAR_SIGNATURE_PATH)) {
         doc.image(BURSAR_SIGNATURE_PATH, x + 10, y - 44, { fit: [120, 42], align: "center", valign: "bottom" });
       } else {
         doc.fillColor("#1d2f9a").font("Times-BoldItalic").fontSize(24).text(BURSAR_SIGNATURE_TEXT, x, y - 32, { width: 140, align: "center", lineBreak: false });

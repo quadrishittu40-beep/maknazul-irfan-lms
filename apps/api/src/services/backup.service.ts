@@ -1,4 +1,6 @@
 import zlib from "zlib";
+import fs from "fs";
+import path from "path";
 import PDFDocument from "pdfkit";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../config/prisma";
@@ -127,6 +129,10 @@ function buildReportPdf(o: {
 
       const GREEN = "#064e3b";
       const lagos = new Date(o.createdAt.getTime() + 3600000).toISOString().replace("T", " ").slice(0, 16);
+      try {
+        const logoPath = path.resolve(__dirname, "../../web/assets/logo.png");
+        if (fs.existsSync(logoPath)) doc.image(logoPath, 595.28 - 48 - 64, 40, { fit: [64, 64] });
+      } catch { /* logo is optional */ }
       doc.fillColor(GREEN).font("Helvetica-Bold").fontSize(18).text("MAKNAZUL IRFAN ACADEMY");
       doc.fontSize(13).text("Daily Report and Database Backup");
       doc.moveDown(0.3).fillColor("#555555").font("Helvetica").fontSize(10).text(`Made on ${lagos} (Lagos time)`);
