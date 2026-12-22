@@ -24,6 +24,7 @@ const FONT_DIR = path.resolve(__dirname, "../../fonts");
 const SIGNATURE_PATH = path.resolve(__dirname, "../../web/assets/signature.png");
 const LETTER_DIR = path.resolve(__dirname, "../../web/assets/letter");
 const SIGNATURE2_PATH = path.resolve(__dirname, "../../web/assets/signature2.png");
+const BURSAR_SIGNATURE_PATH = path.resolve(__dirname, "../../web/assets/bursar-signature.png");
 
 /* The Principal's signature is written as text */
 const PRINCIPAL_SIGNATURE_TEXT = "Adeshina";
@@ -807,7 +808,10 @@ async function renderReceipt(res: Response, d: ReceiptData) {
       const ay = oy + 280;
       doc.font("Serif-Bold").fontSize(7.5).fillColor("#111111").text("Payment\nAcknowledged:", X + 12, ay, { width: 80 });
       drawBarcode(doc, d.reference, X + 100, ay - 2, 345, 26);
-      doc.fillColor("#1d2f9a").font("Times-BoldItalic").fontSize(17).text("olaAllah", X + 12, ay + 26, { width: 90, lineBreak: false });
+      try {
+        if (fs.existsSync(BURSAR_SIGNATURE_PATH)) doc.image(BURSAR_SIGNATURE_PATH, X + 12, ay + 14, { fit: [100, 32] });
+        else doc.fillColor("#1d2f9a").font("Times-BoldItalic").fontSize(17).text("olaAllah", X + 12, ay + 26, { width: 90, lineBreak: false });
+      } catch { /* optional */ }
       doc.font("Serif-Bold").fontSize(7).fillColor(DARK).text("BURSAR", X + 12, ay + 47, { characterSpacing: 1.4, lineBreak: false });
       doc.lineWidth(0.5).strokeColor("#bbbbbb").moveTo(X + 12, ay + 58).lineTo(X + W - 12, ay + 58).stroke();
       doc.font("Serif").fontSize(7).fillColor("#111111")
