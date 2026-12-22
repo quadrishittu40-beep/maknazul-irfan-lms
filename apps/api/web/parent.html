@@ -61,7 +61,7 @@ function examHtml(f){
   return (f.exams||[]).map(function(x){
     var h='<div class="feebox" style="margin-top:10px"><b>Exam fee &middot; '+esc(x.title)+' ('+esc(x.session)+')</b><div class="amt">'+(x.fee>0?naira(x.fee):"Free")+'</div>';
     if(x.fee<=0)h+='<p class="sub">No fee for this exam.</p>';
-    else if(x.status==="PAID")h+='<p class="ok">&#10004; Paid'+(x.paidAt?" on "+dt(x.paidAt):"")+'.</p>';
+    else if(x.status==="PAID")h+='<p class="ok">&#10004; Paid'+(x.paidAt?" on "+dt(x.paidAt):"")+'.'+(x.reference?rcpt(x.reference):"")+'</p>';
     else if(!x.open)h+='<p class="bad">Not paid</p><p class="sub">Exam registration is closed.</p>';
     else h+='<p class="bad">Not paid</p><button type="button" class="paybtn exambtn" data-u="'+esc(f.userId)+'" data-s="'+esc(x.sessionId)+'">Pay '+naira(x.fee)+' exam fee with card</button><p class="sub" style="margin-top:8px">After paying, your child opens Exam Registration to choose the subjects.</p>';
     return h+'</div>';

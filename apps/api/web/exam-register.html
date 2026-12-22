@@ -37,7 +37,7 @@ async function api(p,o){o=o||{};o.credentials="include";if(o.body)o.headers={"Co
 function card(s){
   var r=s.registration;var h='<div class="card"><h2>'+esc(s.title)+'</h2><p class="sub">'+esc(s.session)+' session'+(s.term?' &middot; '+esc(s.term):'')+' &middot; Fee: <b>'+(s.fee>0?naira(s.fee):'Free')+'</b>'+(s.open?'':' &middot; <b>Registration closed</b>')+'</p>';
   var paid=r&&r.paid;
-  h+='<div class="step"><b>Step 1: Pay the exam fee</b> '+(paid?'<span class="tag">Paid</span>':'<span class="tag w">Not paid</span>');
+  h+='<div class="step"><b>Step 1: Pay the exam fee</b> '+(paid?'<span class="tag">Paid</span>'+(r.reference?' <a class="btn g" style="margin-left:8px" target="_blank" href="/api/pdf/receipt/ref/'+encodeURIComponent(r.reference)+'">Download receipt (PDF)</a>':''):'<span class="tag w">Not paid</span>');
   if(!paid&&s.open){h+=s.fee>0?'<br><button data-pay="'+esc(s.id)+'">Pay '+naira(s.fee)+' with card</button><p class="sub" style="margin-top:6px">Paid by cash or bank transfer? The academy will record it and this step will turn green.</p>':'<br><button data-free="'+esc(s.id)+'">Continue (no fee)</button>';}
   h+='</div>';
   h+='<div class="step"><b>Step 2: Choose your subjects</b> '+(r&&r.submitted?'<span class="tag">Done</span>':'');

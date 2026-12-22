@@ -578,7 +578,7 @@
             var paid = s.registration && s.registration.paid;
             var fee = s.fee > 0 ? "\u20A6" + Number(s.fee).toLocaleString("en-NG") : "Free";
             return "<b>Exam fee: " + esc(s.title) + " (" + esc(s.session) + ")</b> &middot; " + fee + " &middot; " +
-              (s.fee <= 0 ? "no fee" : paid ? '<span style="color:#047857;font-weight:bold">Paid</span>' : '<span style="color:#b91c1c;font-weight:bold">Not paid</span> (tap Exam Registration to pay)');
+              (s.fee <= 0 ? "no fee" : paid ? '<span style="color:#047857;font-weight:bold">Paid</span>' + (s.registration.reference ? ' &middot; <a href="/api/pdf/receipt/ref/' + encodeURIComponent(s.registration.reference) + '" target="_blank" style="color:#064e3b;font-weight:bold">Download receipt</a>' : "") : '<span style="color:#b91c1c;font-weight:bold">Not paid</span> (tap Exam Registration to pay)');
           }).join("<br>");
           box.style.display = "block";
         }).catch(function () {});
