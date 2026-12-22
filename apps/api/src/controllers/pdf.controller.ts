@@ -26,13 +26,11 @@ const LETTER_DIR = path.resolve(__dirname, "../../web/assets/letter");
 const SIGNATURE2_PATH = path.resolve(__dirname, "../../web/assets/signature2.png");
 const BURSAR_SIGNATURE_PATH = path.resolve(__dirname, "../../web/assets/bursar-signature.png");
 
-/* The Principal's signature is written as text */
-const PRINCIPAL_SIGNATURE_TEXT = "Adeshina";
+/* The Principal's signature image (web/assets/signature2.png) */
 function principalSign(doc: any, x: number, y: number, w: number, h: number) {
-  doc.save();
-  doc.fillColor("#1d2f9a").font("Times-BoldItalic").fontSize(Math.min(24, Math.max(15, h * 0.62)))
-    .text(PRINCIPAL_SIGNATURE_TEXT, x, y + h * 0.3, { width: w, align: "center", lineBreak: false });
-  doc.restore();
+  try {
+    if (fs.existsSync(SIGNATURE2_PATH)) doc.image(SIGNATURE2_PATH, x, y, { fit: [w, h], align: "center", valign: "bottom" });
+  } catch { /* optional */ }
 }
 const LOGO_PATH = path.resolve(__dirname, "../../web/assets/logo.png");
 
