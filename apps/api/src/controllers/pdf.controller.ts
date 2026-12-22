@@ -24,6 +24,15 @@ const FONT_DIR = path.resolve(__dirname, "../../fonts");
 const SIGNATURE_PATH = path.resolve(__dirname, "../../web/assets/signature.png");
 const LETTER_DIR = path.resolve(__dirname, "../../web/assets/letter");
 const SIGNATURE2_PATH = path.resolve(__dirname, "../../web/assets/signature2.png");
+
+/* The Principal's signature is written as text */
+const PRINCIPAL_SIGNATURE_TEXT = "Adeshina";
+function principalSign(doc: any, x: number, y: number, w: number, h: number) {
+  doc.save();
+  doc.fillColor("#1d2f9a").font("Times-BoldItalic").fontSize(Math.min(24, Math.max(15, h * 0.62)))
+    .text(PRINCIPAL_SIGNATURE_TEXT, x, y + h * 0.3, { width: w, align: "center", lineBreak: false });
+  doc.restore();
+}
 const LOGO_PATH = path.resolve(__dirname, "../../web/assets/logo.png");
 
 function fmtDate(d: Date | null | undefined) {
@@ -382,8 +391,8 @@ export async function certificatePdf(req: AuthenticatedRequest, res: Response) {
       if (fs.existsSync(SIGNATURE_PATH)) {
         doc.image(SIGNATURE_PATH, 112, lineY - 46, { fit: [100, 44], align: "center", valign: "bottom" });
       }
-      if (fs.existsSync(SIGNATURE2_PATH)) {
-        doc.image(SIGNATURE2_PATH, 307, lineY - 46, { fit: [100, 44], align: "center", valign: "bottom" });
+      if (true) {
+        principalSign(doc, 307, lineY - 46, 100, 44);
       }
     } catch {
       /* signature is optional */
@@ -798,9 +807,7 @@ async function renderReceipt(res: Response, d: ReceiptData) {
       const ay = oy + 280;
       doc.font("Serif-Bold").fontSize(7.5).fillColor("#111111").text("Payment\nAcknowledged:", X + 12, ay, { width: 80 });
       drawBarcode(doc, d.reference, X + 100, ay - 2, 345, 26);
-      try {
-        if (fs.existsSync(SIGNATURE_PATH)) doc.image(SIGNATURE_PATH, X + 12, ay + 20, { fit: [76, 26] });
-      } catch { /* optional */ }
+      doc.fillColor("#1d2f9a").font("Times-BoldItalic").fontSize(17).text("olaAllah", X + 12, ay + 26, { width: 90, lineBreak: false });
       doc.font("Serif-Bold").fontSize(7).fillColor(DARK).text("BURSAR", X + 12, ay + 47, { characterSpacing: 1.4, lineBreak: false });
       doc.lineWidth(0.5).strokeColor("#bbbbbb").moveTo(X + 12, ay + 58).lineTo(X + W - 12, ay + 58).stroke();
       doc.font("Serif").fontSize(7).fillColor("#111111")
@@ -1371,8 +1378,8 @@ export async function reportCardPdf(req: AuthenticatedRequest, res: Response) {
 
     // principal signature
     try {
-      if (fs.existsSync(SIGNATURE2_PATH)) {
-        doc.image(SIGNATURE2_PATH, 235, fy + 128 - 4, { fit: [90, 34], align: "center", valign: "bottom" });
+      if (true) {
+        principalSign(doc, 235, fy + 128 - 4, 90, 34);
       }
     } catch {
       /* optional */
@@ -1517,8 +1524,8 @@ function sheetSignatures(doc: any, leftLabel: string) {
     .text(leftLabel, 60, y + 4, { width: 150, align: "center", lineBreak: false })
     .text("PRINCIPAL", w - 260, y + 4, { width: 150, align: "center", lineBreak: false });
   try {
-    if (fs.existsSync(SIGNATURE2_PATH)) {
-      doc.image(SIGNATURE2_PATH, w - 240, y - 40, { fit: [110, 38], align: "center", valign: "bottom" });
+    if (true) {
+      principalSign(doc, w - 240, y - 40, 110, 38);
     }
   } catch {
     /* optional */
@@ -1882,8 +1889,8 @@ export async function admissionLetterPdf(req: AuthenticatedRequest, res: Respons
 
     // principal's signature, stamp and verification code
     try {
-      if (fs.existsSync(SIGNATURE2_PATH)) {
-        doc.image(SIGNATURE2_PATH, 40, footerY + 28, { fit: [130, 46], align: "center", valign: "bottom" });
+      if (true) {
+        principalSign(doc, 40, footerY + 28, 130, 46);
       }
     } catch {
       /* optional */
@@ -2335,8 +2342,8 @@ export async function idCardPdf(req: AuthenticatedRequest, res: Response) {
 
     // principal signature
     try {
-      if (fs.existsSync(SIGNATURE2_PATH)) {
-        doc.image(SIGNATURE2_PATH, x + 276, fy + 222, { fit: [110, 38], align: "center", valign: "bottom" });
+      if (true) {
+        principalSign(doc, x + 276, fy + 222, 110, 38);
       }
     } catch {
       /* optional */
