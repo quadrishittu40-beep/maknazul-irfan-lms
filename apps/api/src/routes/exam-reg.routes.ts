@@ -92,6 +92,10 @@ router.get("/me", requireRole("STUDENT"), async (req: any, res) => {
         registration: r
           ? {
               status: r.status,
+              amount: Number(r.amount),
+              reference: r.status === "PAID" ? r.reference : null,
+              paidAt: r.status === "PAID" ? r.paidAt : null,
+              provider: r.provider,
               paid: r.status === "PAID",
               submitted: !!r.submittedAt,
               examNumber: r.examNumber,
@@ -121,7 +125,7 @@ router.post("/pay", requireRole("STUDENT"), async (req: any, res) => {
 
 router.get("/verify/:reference", requireRole("STUDENT"), async (req: any, res) => {
   try {
-    const reg = await verifyExamPayment(req.user.id, String(req.params.referenc)e);
+    const reg = await verifyExamPayment(req.user.id, String(req.params.reference));
     return success(res, { paid: reg.status === "PAID" });
   } catch (e) {
     return failure(res, e instanceof Error ? e.message : "Unable to verify the payment.", 400);
