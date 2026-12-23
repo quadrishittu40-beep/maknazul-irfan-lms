@@ -69,6 +69,66 @@ router.post("/accounts", requireRole("ADMIN"), async (req, res) => {
 ========================================================= */
 router.use(requireRole("BURSAR", "ADMIN"));
 
+/* Certificate fees: every issued certificate with its fee status, and recording a cash / transfer payment */
+router.get("/certificate-fees", async (_req, res) => {
+  try {
+    const rows = await prisma.certificate.findMany({
+      orderBy: { issuedAt: "desc" },
+      take: 300,
+      include: {
+        course: { select: { title: true } },
+        student: { select: { matricNumber: true, user: { select: { firstName: true, lastName: true } } } }
+      }
+    });
+    return success(res, {
+      fee: Number(process.env.CERTIFICATE_FEE || 5000),
+      certificates: rows.map((c) => ({
+        id: c.id,
+        number: c.certificateNumber,
+        name: `${c.student.user.firstName} ${c.student.user.lastName}`.trim(),
+        matric: c.student.matricNumber,
+        course: c.course?.title || "Academic Programme",
+        issuedAt: c.issuedAt,
+        amount: Number(c.feeAmount || process.env.CERTIFICATE_FEE || 5000),
+        status: c.feeStatus === "PAID" ? "PAID" : "UNPAID",
+        provider: c.feeProvider,
+        reference: c.feeStatus === "PAID" ? c.feeReference : null,
+        paidAt: c.feePaidAt
+      }))
+    });
+  } catch (e) {
+    console.error("certificate fees error:", e);
+    return failure(res, "Unable to load certificate fees.", 500);
+  }
+});
+
+router.post("/certificate-fees/:id/record", async (req, res) => {
+  try {
+    const c = await prisma.certificate.findUnique({ where: { id: String(req.params.id) }, include: { student: { select: { userId: true } } } });
+    if (!c) return failure(res, "Certificate not found.", 404);
+    if (c.feeStatus === "PAID") return failure(res, "This certificate fee is already paid.", 400);
+    const method = String(req.body?.method || "CASH") === "BANK_TRANSFER" ? "BANK_TRANSFER" : "CASH";
+    const amount = Number(c.feeAmount || process.env.CERTIFICATE_FEE || 5000);
+    await prisma.certificate.update({
+      where: { id: c.id },
+      data: {
+        feeAmount: amount,
+        feeStatus: "PAID",
+        feeProvider: method as any,
+        feeReference: `MAN-CRT-${Date.now()}-${Math.random().toString(16).slice(2, 8).toUpperCase()}`,
+        feePaidAt: new Date()
+      }
+    });
+    await prisma.notification.create({
+      data: { userId: c.student.userId, type: "PAYMENT", title: "Certificate fee received", message: "Your certificate fee was received. You can now download your certificate." }
+    });
+    return success(res, { message: "Payment recorded. The certificate can now be downloaded." });
+  } catch (e) {
+    console.error("certificate fee record error:", e);
+    return failure(res, "Unable to record the payment.", 500);
+  }
+});
+
 /* Fee reminders (quarterly and exam fees) to students who owe, or to their parents */
 router.get("/reminders/preview", async (_req, res) => {
   try {

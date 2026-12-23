@@ -6,7 +6,7 @@ import { success, failure } from "../utils/http";
 import { requireAuth } from "../middleware/auth";
 import { requireRole } from "../middleware/role";
 import { feeForLevel, currentPeriod, periodInfo } from "../services/termfee.service";
-import { initializeTermPayment, verifyTermPayment, initializeExamPayment, verifyExamPayment } from "../services/payment.service";
+import { initializeTermPayment, verifyTermPayment, initializeExamPayment, verifyExamPayment, initializeCertificatePayment, verifyCertificatePayment } from "../services/payment.service";
 
 const router = Router();
 router.use(requireAuth);
@@ -178,6 +178,20 @@ router.get("/fees", requireRole("PARENT"), async (req: any, res) => {
           paidAt: r?.status === "PAID" ? r.paidAt : null
         };
       });
+      const certRows = await prisma.certificate.findMany({
+        where: { studentId: sp.id },
+        orderBy: { issuedAt: "desc" },
+        include: { course: { select: { title: true } } }
+      });
+      const certificates = certRows.map((c) => ({
+        id: c.id,
+        title: c.course?.title || "Academic Programme",
+        number: c.certificateNumber,
+        fee: Number(c.feeAmount || 5000),
+        status: c.feeStatus === "PAID" ? "PAID" : "UNPAID",
+        reference: c.feeStatus === "PAID" ? c.feeReference : null,
+        paidAt: c.feePaidAt
+      }));
       const amount = feeForLevel(sp.level?.name);
       const history = await prisma.termFee.findMany({
         where: { studentId: sp.id },
@@ -188,6 +202,7 @@ router.get("/fees", requireRole("PARENT"), async (req: any, res) => {
       out.push({
         userId: l.student.id,
         exams,
+        certificates,
         level: sp.level?.name || null,
         period: cur.period,
         label: cur.label,
@@ -243,6 +258,22 @@ router.post("/pay-exam", requireRole("PARENT"), async (req: any, res) => {
   }
 });
 
+router.post("/pay-certificate", requireRole("PARENT"), async (req: any, res) => {
+  try {
+    const childUserId = String(req.body?.childUserId || "");
+    const certificateId = String(req.body?.certificateId || "");
+    const link = await prisma.parentLink.findFirst({
+      where: { parentId: req.user.id, studentUserId: childUserId },
+      select: { id: true }
+    });
+    if (!link) return failure(res, "That child is not linked to your account.", 403);
+    const out = await initializeCertificatePayment(childUserId, certificateId, `${process.env.APP_URL || ""}/parent.html`);
+    return success(res, out);
+  } catch (error: any) {
+    return failure(res, error.message || "Unable to start the payment.", 400);
+  }
+});
+
 router.get("/verify/:reference", requireRole("PARENT"), async (req: any, res) => {
   try {
     const reference = String(req.params.reference);
@@ -259,6 +290,20 @@ router.get("/verify/:reference", requireRole("PARENT"), async (req: any, res) =>
       if (!okLink) return failure(res, "That payment does not belong to your children.", 403);
       const r2 = await verifyExamPayment(reg.student.userId, reference);
       return success(res, { status: r2.status, paid: r2.status === "PAID", exam: true });
+    }
+    if (reference.startsWith("CRT-")) {
+      const cert = await prisma.certificate.findFirst({
+        where: { feeReference: reference },
+        select: { student: { select: { userId: true } } }
+      });
+      if (!cert) return failure(res, "Payment record not found.", 404);
+      const okLink = await prisma.parentLink.findFirst({
+        where: { parentId: req.user.id, studentUserId: cert.student.userId },
+        select: { id: true }
+      });
+      if (!okLink) return failure(res, "That payment does not belong to your children.", 403);
+      const r3 = await verifyCertificatePayment(cert.student.userId, reference);
+      return success(res, { status: r3.feeStatus, paid: r3.feeStatus === "PAID", certificate: true });
     }
     const fee = await prisma.termFee.findUnique({
       where: { reference },

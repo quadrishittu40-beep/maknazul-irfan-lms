@@ -146,7 +146,7 @@ router.delete("/:testId", async (req: any, res) => {
     const test = await ownedTest(req.user, String(req.params.testId));
     if (!test) return failure(res, "Test not found.", 404);
     const attempts = await prisma.testAttempt.count({ where: { testId: test.id } });
-    if (attempts > 0) return failure(res, "Students have already taken this test. Unpublish it instead of deleting.", 400);
+    if (attempts > 0 && req.query.force !== "1") return failure(res, "Students have already taken this test. Deleting it also deletes their results for it.", 409);
     await prisma.test.delete({ where: { id: test.id } });
     return success(res, { message: "Test deleted." });
   } catch (error) {
