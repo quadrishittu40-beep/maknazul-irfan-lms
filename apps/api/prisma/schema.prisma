@@ -902,6 +902,13 @@ model Certificate {
 
   createdAt DateTime @default(now())
 
+  /* Certificate fee: new certificates start PENDING; ones issued before the fee existed stay PAID */
+  feeAmount    Decimal?         @db.Decimal(12, 2)
+  feeStatus    PaymentStatus    @default(PAID)
+  feeProvider  PaymentProvider?
+  feeReference String?          @unique
+  feePaidAt    DateTime?
+
   @@index([studentId])
   @@index([courseId])
 
