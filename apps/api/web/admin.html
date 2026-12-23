@@ -1397,7 +1397,7 @@
 
       <div class="card" style="margin:0 0 14px;padding:14px">
         <h3 style="margin:0 0 6px;font-size:16px">Fee reminders</h3>
-        <p style="margin:0 0 10px;font-size:13px;color:#5b6b64">Students who have not paid this quarter's fee (and their parents) get an email and an in-app notice. Each student is reminded at most once a week. This also runs by itself every morning.</p>
+        <p style="margin:0 0 10px;font-size:13px;color:#5b6b64">Students who have not paid this quarter's fee or an open exam fee get an email and an in-app notice. A student registered by a parent has no e-mail of their own, so the reminder goes to the parent's e-mail. Each student is reminded at most once a week. This also runs by itself every morning.</p>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button type="button" id="remPreviewBtn" style="background:#fff;color:#064e3b;border:1px solid #064e3b;font-weight:bold;padding:9px 14px;border-radius:7px;font-size:13px;cursor:pointer">Who will be reminded?</button>
           <button type="button" id="remSendBtn" style="background:#064e3b;color:#fff;border:0;font-weight:bold;padding:9px 14px;border-radius:7px;font-size:13px;cursor:pointer">Send reminders now</button>
@@ -1412,7 +1412,7 @@
         document.getElementById("remPreviewBtn").onclick=function(){
           out.textContent="Checking...";
           call("/reminders/preview").then(function(d){
-            out.innerHTML="<b>"+esc(d.label)+"</b><br>To be reminded now: <b>"+d.willRemind+"</b> &bull; Already paid: "+d.paid+" &bull; Reminded in the last 7 days: "+d.recentlyReminded+(d.tooNew?" &bull; New this week: "+d.tooNew:"")+(d.mailReady?"":"<br><span style='color:#b45309'>Email is not set up, so only in-app notices will go out.</span>")+(d.names&&d.names.length?"<br><span style='color:#5b6b64'>"+d.names.map(esc).join(", ")+(d.willRemind>d.names.length?" and more":"")+"</span>":"");
+            out.innerHTML="<b>"+esc(d.label)+"</b><br>To be reminded now: <b>"+d.willRemind+"</b> &bull; Already paid: "+d.paid+" &bull; Reminded in the last 7 days: "+d.recentlyReminded+(d.owingExam?" &bull; Owing exam fee: "+d.owingExam:"")+(d.mailReady?"":"<br><span style='color:#b45309'>Email is not set up, so only in-app notices will go out.</span>")+(d.names&&d.names.length?"<br><span style='color:#5b6b64'>"+d.names.map(esc).join(", ")+(d.willRemind>d.names.length?" and more":"")+"</span>":"");
           }).catch(function(e){out.textContent=e.message;});
         };
         document.getElementById("remSendBtn").onclick=function(){
@@ -1540,6 +1540,19 @@
           <table>
             <thead><tr><th>Student</th><th>Quarter</th><th>Amount</th><th>Method</th><th>Status</th><th>Reference</th><th>Receipt</th></tr></thead>
             <tbody id="termFeeTable"><tr><td colspan="7" class="empty">Loading...</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card" style="margin-top:18px">
+        <div class="toolbar">
+          <h3 style="margin:0;flex:1">Exam Fees</h3>
+          <a class="action-btn primary" href="admin-exams.html" style="text-decoration:none">Exam Sessions</a>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Student</th><th>Exam</th><th>Amount</th><th>Method</th><th>Status</th><th>Reference</th><th>Receipt</th></tr></thead>
+            <tbody id="examFeeTable"><tr><td colspan="7" class="empty">Loading...</td></tr></tbody>
           </table>
         </div>
       </div>
@@ -3946,6 +3959,7 @@
 
       loadAdmissionFees();
       loadTermFees();
+      loadExamFees();
 
       updateDashboardStats();
 
@@ -3974,6 +3988,25 @@
       t.innerHTML = list.map(function (f) {
         const who = escapeHtml(f.name) + '<div style="font-size:11px;color:#758178">' + escapeHtml(f.level || "") + (f.matric ? " · " + escapeHtml(f.matric) : "") + "</div>";
         return "<tr><td>" + who + "</td><td>" + escapeHtml(f.label) + "</td><td>\u20A6" + Number(f.amount).toLocaleString("en-NG") + "</td><td>" + escapeHtml(String(f.provider).replace("_", " ")) + "</td><td>" + statusBadge(f.status) + "</td><td>" + escapeHtml(f.reference) + "</td><td>" + (f.status === "PAID" ? '<a href="/api/pdf/receipt/termfee/' + f.id + '" style="color:#064e3b;font-weight:bold">Receipt PDF</a>' : "-") + "</td></tr>";
+      }).join("");
+    } catch (e) {
+      t.innerHTML = '<tr><td colspan="7" class="empty">' + escapeHtml(e.message) + "</td></tr>";
+    }
+  }
+
+
+  async function loadExamFees() {
+    const t = document.getElementById("examFeeTable");
+    try {
+      const d = await api("/exam-reg/admin/payments");
+      const list = d.payments || (d.data && d.data.payments) || [];
+      if (!list.length) {
+        t.innerHTML = '<tr><td colspan="7" class="empty">No exam fee payments yet.</td></tr>';
+        return;
+      }
+      t.innerHTML = list.map(function (f) {
+        const who = escapeHtml(f.name) + '<div style="font-size:11px;color:#758178">' + escapeHtml(f.level || "") + (f.matric ? " · " + escapeHtml(f.matric) : "") + "</div>";
+        return "<tr><td>" + who + "</td><td>" + escapeHtml(f.label) + "</td><td>\u20A6" + Number(f.amount).toLocaleString("en-NG") + "</td><td>" + escapeHtml(String(f.provider || "").replace("_", " ")) + "</td><td>" + statusBadge(f.status) + "</td><td>" + escapeHtml(f.reference || "") + "</td><td>" + (f.status === "PAID" ? '<a href="/api/pdf/receipt/ref/' + encodeURIComponent(f.reference) + '" style="color:#064e3b;font-weight:bold">Receipt PDF</a>' : "-") + "</td></tr>";
       }).join("");
     } catch (e) {
       t.innerHTML = '<tr><td colspan="7" class="empty">' + escapeHtml(e.message) + "</td></tr>";

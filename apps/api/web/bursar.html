@@ -75,6 +75,16 @@
     <a class="btn" href="payroll.html" style="background:#b8932a">Staff payroll</a>
     <a class="btn alt" href="my-pay.html">My payslips</a>
     <button class="btn alt" type="button" id="mailBtn">Email me this report</button>
+    <button class="btn" type="button" id="remBtn" style="background:#b45309">Fee reminders</button>
+  </div>
+  <div class="panel" id="remBox" hidden style="margin-bottom:12px">
+    <h2>Fee reminders</h2>
+    <p style="font-size:13px;color:#5b6b64;margin:0 0 8px">Reminds students who owe this quarter's fee or an open exam fee. A student registered by a parent is reminded through the parent's e-mail. Each student is reminded at most once a week.</p>
+    <div class="bar" style="margin:0">
+      <button class="btn alt" type="button" id="remPrev">Who will be reminded?</button>
+      <button class="btn" type="button" id="remSend">Send reminders now</button>
+    </div>
+    <div id="remOut" style="margin-top:8px;font-size:13px;line-height:1.5"></div>
   </div>
   <div class="msg" id="msg"></div>
 
@@ -289,6 +299,30 @@
     reloadAll();
   }).catch(function () { location.href = "staff-login.html"; });
 })();
+
+  (function () {
+    var out = $("remOut");
+    function e(t) { return String(t).replace(/[&<>]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]; }); }
+    function call(path, method) {
+      return fetch(API + path, { method: method || "GET", credentials: "include" }).then(function (r) {
+        return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok || j.success === false) throw new Error(j.message || "Request failed"); return j.data || j; });
+      });
+    }
+    $("remBtn").onclick = function () { $("remBox").hidden = !$("remBox").hidden; };
+    $("remPrev").onclick = function () {
+      out.textContent = "Checking...";
+      call("/reminders/preview").then(function (d) {
+        out.innerHTML = "<b>" + e(d.label) + "</b><br>To be reminded now: <b>" + d.willRemind + "</b> &bull; Owing exam fee: " + (d.owingExam || 0) + " &bull; Already paid: " + d.paid + " &bull; Reminded in the last 7 days: " + d.recentlyReminded + (d.mailReady ? "" : "<br><span style='color:#b45309'>Email is not set up, so only in-app notices will go out.</span>") + (d.names && d.names.length ? "<br><span style='color:#5b6b64'>" + d.names.map(e).join(", ") + (d.willRemind > d.names.length ? " and more" : "") + "</span>" : "");
+      }).catch(function (x) { out.textContent = x.message; });
+    };
+    $("remSend").onclick = function () {
+      if (!confirm("Send fee reminders now to everyone who owes and was not reminded this week?")) return;
+      out.textContent = "Sending... this can take a minute.";
+      call("/reminders/send", "POST").then(function (d) {
+        out.innerHTML = "Done. Reminded <b>" + d.reminded + "</b> student" + (d.reminded === 1 ? "" : "s") + " (" + d.emails + " email" + (d.emails === 1 ? "" : "s") + ", " + d.notices + " in-app notice" + (d.notices === 1 ? "" : "s") + ")." + (d.skippedBatch ? "<br>" + d.skippedBatch + " more will be reminded in the next run." : "");
+      }).catch(function (x) { out.textContent = x.message; });
+    };
+  })();
 </script>
 </body>
 </html>
