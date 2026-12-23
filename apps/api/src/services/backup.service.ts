@@ -79,6 +79,12 @@ const FRIENDLY: Record<string, string> = {
   LiveClass: "Live classes scheduled", Announcement: "Announcements", Lecture: "Lectures added"
 };
 
+/* Deleted, deactivated, suspended or rejected accounts are left out of every figure in the report. */
+const LIVE_FILTER: Record<string, any> = {
+  User: { isActive: true },
+  StudentProfile: { user: { isActive: true }, status: { notIn: ["REJECTED", "SUSPENDED"] } }
+};
+
 /* Plain-text summary of the last 24 hours, used at the top of the daily admin report. Never throws. */
 export async function activitySummary(): Promise<string> {
   const out: string[] = [];
@@ -89,7 +95,7 @@ export async function activitySummary(): Promise<string> {
     for (const m of Prisma.dmmf.datamodel.models) {
       if (!FRIENDLY[m.name] || !m.fields.some((f) => f.name === "createdAt")) continue;
       const d = (prisma as any)[lowerFirst(m.name)];
-      const n = d ? await d.count({ where: { createdAt: { gte: since } } }) : 0;
+      const n = d ? await d.count({ where: { createdAt: { gte: since }, ...LIVE_FILTER[m.name] } }) : 0;
       if (n) { out.push(`  ${FRIENDLY[m.name]}: ${n}`); any = true; }
     }
     const { listTransactions, summarise } = await import("./bursar.service");
@@ -100,8 +106,15 @@ export async function activitySummary(): Promise<string> {
     if (s.pendingCount) out.push(`  Payments waiting: ${naira(s.pending)} (${s.pendingCount})`);
     if (s.failedCount) out.push(`  Failed or cancelled payments: ${s.failedCount}`);
     if (!any && !rows.length) out.push("  No new activity.");
-    const status = await prisma.studentProfile.groupBy({ by: ["status"], _count: { _all: true } });
-    out.push("", "STUDENTS NOW: " + status.map((x: any) => `${x.status.toLowerCase()} ${x._count._all}`).join(", "));
+    const status = await prisma.studentProfile.groupBy({
+      by: ["status"],
+      where: { user: { isActive: true }, status: { notIn: ["REJECTED", "SUSPENDED"] } },
+      _count: { _all: true }
+    });
+    out.push("", "STUDENTS NOW: " + (status.length ? status.map((x: any) => `${x.status.toLowerCase()} ${x._count._all}`).join(", ") : "none"));
+    const roles = await prisma.user.groupBy({ by: ["role"], where: { isActive: true }, _count: { _all: true } });
+    out.push("ACTIVE ACCOUNTS NOW: " + roles.map((x: any) => `${String(x.role).toLowerCase()} ${x._count._all}`).join(", "));
+    out.push("(Deleted, deactivated, suspended and rejected accounts are not counted.)");
   } catch (e) {
     console.error("activitySummary failed:", e);
     out.push("(Activity summary could not be prepared today.)");
@@ -140,7 +153,7 @@ function buildReportPdf(o: {
 
       doc.fillColor("#111111").font("Helvetica").fontSize(11);
       for (const line of o.activity.split("\n")) {
-        if (/^[A-Z][A-Z0-9 ]+$/.test(line.trim()) || /^(ACTIVITY|STUDENTS NOW)/.test(line)) {
+        if (/^[A-Z][A-Z0-9 ]+$/.test(line.trim()) || /^(ACTIVITY|STUDENTS NOW|ACTIVE ACCOUNTS NOW)/.test(line)) {
           doc.moveDown(0.4).font("Helvetica-Bold").fillColor(GREEN).text(line).font("Helvetica").fillColor("#111111");
         } else if (line.trim()) {
           doc.text(line);
@@ -191,6 +204,9 @@ export async function emailBackup(): Promise<{ ok: boolean; message: string; sen
     if (!mailConfigured()) return { ok: false, message: "E-mail is not set up on the server.", sentTo: 0, bytes: 0 };
     const b = await buildBackup(true);
     const activity = await activitySummary();
+    for (const name of ["User", "StudentProfile"]) {
+      if (b.counts[name] !== undefined) b.counts[name] = await (prisma as any)[lowerFirst(name)].count({ where: LIVE_FILTER[name] });
+    }
     const to = await backupRecipients();
     if (!to.length) return { ok: false, message: "No admin e-mail address found.", sentTo: 0, bytes: b.buffer.length };
     const total = Object.values(b.counts).reduce((t, n) => t + n, 0);

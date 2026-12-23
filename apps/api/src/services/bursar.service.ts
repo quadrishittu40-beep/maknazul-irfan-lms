@@ -50,7 +50,7 @@ export async function listTransactions(range: { from: Date; to: Date }): Promise
   const win = { gte: range.from, lte: range.to };
   const stu = { select: { matricNumber: true, user: { select: { firstName: true, lastName: true } } } };
 
-  const [terms, adms, regs, pays, exams] = await Promise.all([
+  const [terms, adms, regs, pays, exams, certs] = await Promise.all([
     prisma.termFee.findMany({ where: { OR: [{ paidAt: win }, { paidAt: null, createdAt: win }] }, include: { student: stu } }),
     prisma.admissionFee.findMany({ where: { OR: [{ paidAt: win }, { paidAt: null, createdAt: win }] }, include: { student: stu } }),
     prisma.registrationPayment.findMany({ where: { createdAt: win } }),
@@ -58,6 +58,10 @@ export async function listTransactions(range: { from: Date; to: Date }): Promise
     prisma.examRegistration.findMany({
       where: { OR: [{ paidAt: win }, { paidAt: null, createdAt: win }] },
       include: { student: stu, examSession: { select: { title: true } } }
+    }),
+    prisma.certificate.findMany({
+      where: { feeReference: { not: null }, OR: [{ feePaidAt: win }, { feePaidAt: null, createdAt: win }] },
+      include: { student: stu, course: { select: { title: true } } }
     })
   ]);
 
@@ -135,6 +139,21 @@ export async function listTransactions(range: { from: Date; to: Date }): Promise
       method: method(e.provider),
       date: (e.paidAt || e.createdAt).toISOString(),
       receiptUrl: e.status === "PAID" ? `/api/pdf/receipt/ref/${e.reference}` : null
+    });
+  }
+  for (const c of certs) {
+    rows.push({
+      id: c.id,
+      type: "Certificate fee",
+      reference: c.feeReference || "",
+      payer: fullName(c.student.user),
+      payerId: c.student.matricNumber || "",
+      detail: c.course?.title || "Certificate",
+      amount: Number(c.feeAmount || 0),
+      status: c.feeStatus,
+      method: method(c.feeProvider as any),
+      date: (c.feePaidAt || c.createdAt).toISOString(),
+      receiptUrl: c.feeStatus === "PAID" ? `/api/pdf/receipt/ref/${c.feeReference}` : null
     });
   }
   rows.sort((a, b) => b.date.localeCompare(a.date));

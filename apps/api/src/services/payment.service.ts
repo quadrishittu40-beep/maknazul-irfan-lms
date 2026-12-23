@@ -355,6 +355,32 @@ export async function processPaystackWebhook(payload: any) {
     return { processed: true };
   }
 
+  /* Certificate fee */
+  if (String(reference).startsWith("CRT-")) {
+    const cert = await prisma.certificate.findUnique({
+      where: { feeReference: reference },
+      include: { student: { select: { userId: true } } }
+    });
+    if (!cert) return { processed: false };
+    if (cert.feeStatus === "PAID") return { processed: true, alreadyProcessed: true };
+    if (
+      payload.data.amount !== Math.round(Number(cert.feeAmount || 0) * 100) ||
+      payload.data.currency !== "NGN"
+    ) {
+      throw new Error("Webhook payment amount or currency mismatch.");
+    }
+    await prisma.certificate.update({ where: { id: cert.id }, data: { feeStatus: "PAID", feePaidAt: new Date() } });
+    await prisma.notification.create({
+      data: {
+        userId: cert.student.userId,
+        type: "PAYMENT",
+        title: "Certificate fee received",
+        message: "Your certificate fee was received. You can now download your certificate."
+      }
+    });
+    return { processed: true };
+  }
+
   /* Admission fee paid from the student dashboard */
   if (String(reference).startsWith("ADM-")) {
     const fee = await prisma.admissionFee.findUnique({
@@ -616,6 +642,61 @@ export async function verifyExamPayment(userId: string, reference: string) {
       title: "Exam registration fee received",
       message: "Your exam registration fee was received. You can now choose your exam subjects."
     }
+  });
+  return updated;
+}
+
+
+/* ---------------- Certificate fee (Paystack) ---------------- */
+
+export const CERTIFICATE_FEE = Number(process.env.CERTIFICATE_FEE || 5000);
+
+export async function initializeCertificatePayment(userId: string, certificateId: string, callbackUrl?: string) {
+  const student = await prisma.studentProfile.findUnique({ where: { userId }, include: { user: true } });
+  if (!student) throw new Error("Student profile not found.");
+  const cert = await prisma.certificate.findUnique({ where: { id: certificateId } });
+  if (!cert || cert.studentId !== student.id) throw new Error("Certificate not found.");
+  if (cert.feeStatus === "PAID") throw new Error("The fee for this certificate is already paid.");
+  const amount = Number(cert.feeAmount || CERTIFICATE_FEE);
+  const email = payerEmail(student as any);
+  const reference = `CRT-${Date.now()}-${crypto.randomBytes(4).toString("hex").toUpperCase()}`;
+  await prisma.certificate.update({
+    where: { id: cert.id },
+    data: { feeAmount: amount, feeStatus: "PENDING", feeProvider: "PAYSTACK", feeReference: reference }
+  });
+  const result = await paystackRequest<PaystackInitializeResponse>("/transaction/initialize", {
+    method: "POST",
+    body: JSON.stringify({
+      email,
+      amount: Math.round(amount * 100),
+      currency: "NGN",
+      reference,
+      callback_url: callbackUrl || `${env.APP_URL}/certificates.html`,
+      metadata: { type: "CERTIFICATE_FEE", studentId: student.id, certificateId: cert.id }
+    })
+  });
+  if (!result.status || !result.data) throw new Error(result.message || "Unable to start the payment.");
+  return { authorizationUrl: result.data.authorization_url, reference };
+}
+
+export async function verifyCertificatePayment(userId: string, reference: string) {
+  const student = await prisma.studentProfile.findUnique({ where: { userId }, select: { id: true } });
+  const cert = student ? await prisma.certificate.findUnique({ where: { feeReference: reference } }) : null;
+  if (!student || !cert || cert.studentId !== student.id) throw new Error("Payment record not found.");
+  if (cert.feeStatus === "PAID") return cert;
+  const result = await paystackRequest<PaystackVerifyResponse>(
+    `/transaction/verify/${encodeURIComponent(reference)}`,
+    { method: "GET" }
+  );
+  const tx = result.data;
+  if (!result.status || !tx) throw new Error(result.message || "Unable to verify payment.");
+  if (tx.reference !== cert.feeReference || tx.currency !== "NGN" || tx.amount !== Math.round(Number(cert.feeAmount || 0) * 100)) {
+    throw new Error("Payment details do not match.");
+  }
+  if (tx.status !== "success") throw new Error("Payment was not successful.");
+  const updated = await prisma.certificate.update({ where: { id: cert.id }, data: { feeStatus: "PAID", feePaidAt: new Date() } });
+  await prisma.notification.create({
+    data: { userId, type: "PAYMENT", title: "Certificate fee received", message: "Your certificate fee was received. You can now download your certificate." }
   });
   return updated;
 }
