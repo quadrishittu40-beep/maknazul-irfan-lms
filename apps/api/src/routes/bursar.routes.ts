@@ -6,6 +6,7 @@ import { requireAuth } from "../middleware/auth";
 import { requireRole } from "../middleware/role";
 import { hashPassword } from "../utils/password";
 import { periodInfo } from "../services/termfee.service";
+import { previewReminders, sendReminders } from "../services/feereminder.service";
 import { emailReport, filterTransactions, listOwing, listTransactions, parseRange, summarise, toCsv } from "../services/bursar.service";
 
 const router = Router();
@@ -67,6 +68,21 @@ router.post("/accounts", requireRole("ADMIN"), async (req, res) => {
    BURSAR (and admin): reports
 ========================================================= */
 router.use(requireRole("BURSAR", "ADMIN"));
+
+/* Fee reminders (quarterly and exam fees) to students who owe, or to their parents */
+router.get("/reminders/preview", async (_req, res) => {
+  try {
+    return success(res, await previewReminders());
+  } catch (e) {
+    console.error("bursar reminder preview error:", e);
+    return failure(res, "Unable to check who owes.", 500);
+  }
+});
+
+router.post("/reminders/send", async (_req, res) => {
+  const out = await sendReminders({ manual: true });
+  return success(res, out);
+});
 
 function filtersFrom(q: any) {
   return { type: String(q.type || ""), status: String(q.status || ""), q: String(q.q || "") };

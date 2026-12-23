@@ -297,6 +297,37 @@ router.post("/admin/sessions/:id/toggle", requireRole("ADMIN"), async (req, res)
   return success(res, { message: s.active ? "Session closed." : "Session opened." });
 });
 
+/* All exam fee payments (paid and pending) for the admin Payments page. */
+router.get("/admin/payments", requireRole("ADMIN"), async (_req, res) => {
+  try {
+    const regs = await prisma.examRegistration.findMany({
+      orderBy: { createdAt: "desc" },
+      take: 300,
+      include: {
+        examSession: { select: { title: true, session: true } },
+        student: { select: { matricNumber: true, user: { select: { firstName: true, lastName: true } }, level: { select: { name: true } } } }
+      }
+    });
+    return success(res, {
+      payments: regs.filter((r) => r.reference).map((r) => ({
+        id: r.id,
+        name: `${r.student.user.firstName} ${r.student.user.lastName}`.trim(),
+        matric: r.student.matricNumber,
+        level: r.student.level?.name || null,
+        label: `${r.examSession.title} (${r.examSession.session})`,
+        amount: Number(r.amount),
+        status: r.status,
+        provider: r.provider,
+        reference: r.reference,
+        paidAt: r.paidAt
+      }))
+    });
+  } catch (e) {
+    console.error("exam payments error:", e);
+    return failure(res, "Unable to load exam payments.", 500);
+  }
+});
+
 router.get("/admin/registrations/:sessionId", requireRole("ADMIN"), async (req, res) => {
   try {
     const regs = await prisma.examRegistration.findMany({

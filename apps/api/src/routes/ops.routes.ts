@@ -80,7 +80,7 @@ router.get("/reminders/preview", async (_req, res) => {
 });
 
 router.post("/reminders/send", async (_req, res) => {
-  const out = await sendReminders();
+  const out = await sendReminders({ manual: true });
   return success(res, out);
 });
 
