@@ -99,11 +99,12 @@
     <button type="button" class="tab on" id="tabTx">Transactions</button>
     <button type="button" class="tab" id="tabOwe">Who owes</button>
     <button type="button" class="tab" id="tabExam">Exam fee</button>
+    <button type="button" class="tab" id="tabCert">Certificate fee</button>
   </div>
 
   <div class="panel" id="txPanel">
     <div class="bar" style="margin-bottom:6px">
-      <select id="fType"><option value="">All types</option><option>Quarterly fee</option><option>Admission fee</option><option>Admission fee (sign-up)</option><option>Course payment</option><option>Exam fee</option></select>
+      <select id="fType"><option value="">All types</option><option>Quarterly fee</option><option>Admission fee</option><option>Admission fee (sign-up)</option><option>Course payment</option><option>Exam fee</option><option>Certificate fee</option></select>
       <select id="fStatus"><option value="">All statuses</option><option value="PAID">Paid</option><option value="PENDING">Pending</option><option value="FAILED">Failed</option><option value="CANCELLED">Cancelled</option><option value="REFUNDED">Refunded</option></select>
       <input type="search" id="fQ" placeholder="Search name, ID or reference">
     </div>
@@ -118,6 +119,11 @@
   <div class="panel" id="owePanel" hidden>
     <h2 id="oweTitle">Students who owe</h2>
     <div id="oweList"><div class="empty">Loading...</div></div>
+  </div>
+
+  <div class="panel" id="certPanel" hidden>
+    <h2>Certificate fee: paid and unpaid</h2>
+    <div id="certList"><div class="empty">Loading...</div></div>
   </div>
 
   <div class="panel" id="examPanel" hidden>
@@ -262,6 +268,32 @@
     }).catch(function (e) { $("examList").innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; });
   }
 
+  function loadCert() {
+    $("certList").innerHTML = '<div class="empty">Loading...</div>';
+    get("/certificate-fees").then(function (d) {
+      var list = d.certificates || [];
+      var unpaid = list.filter(function (c) { return c.status !== "PAID"; });
+      var paid = list.filter(function (c) { return c.status === "PAID"; });
+      function row(c) {
+        return '<div class="txn"><div class="who">' + esc(c.name) + (c.matric ? ' <span style="font-weight:normal;color:#5b6b64">(' + esc(c.matric) + ')</span>' : "") + '</div><div class="amt">' + naira(c.amount) + '</div>' +
+          '<div class="sub">' + esc(c.course) + " - " + esc(c.number) + (c.status === "PAID" ? " - Paid" + (c.paidAt ? " " + new Date(c.paidAt).toLocaleDateString("en-GB") : "") + " (" + esc(String(c.provider || "").replace("_", " ")) + ")" + (c.reference ? ' <a href="/api/pdf/receipt/ref/' + encodeURIComponent(c.reference) + '" target="_blank">Receipt</a>' : "") : ' - Unpaid <button type="button" class="btn alt" data-cert="' + esc(c.id) + '" style="padding:4px 10px;margin-left:6px">Record cash payment</button>') + '</div></div>';
+      }
+      $("certList").innerHTML = '<div class="msg" style="color:#334">Certificate fee ' + naira(d.fee) + ' per certificate. ' + paid.length + ' paid, ' + unpaid.length + ' unpaid.</div>' +
+        '<h3 style="margin:12px 0 4px;font-size:14px;color:#b45309">Unpaid (' + unpaid.length + ')</h3>' + (unpaid.length ? unpaid.map(row).join("") : '<div class="empty">No unpaid certificate fees.</div>') +
+        '<h3 style="margin:14px 0 4px;font-size:14px;color:#047857">Paid (' + paid.length + ')</h3>' + (paid.length ? paid.map(row).join("") : '<div class="empty">No certificate fee paid yet.</div>');
+      Array.prototype.forEach.call($("certList").querySelectorAll("button[data-cert]"), function (b) {
+        b.onclick = function () {
+          if (!confirm("Record that this certificate fee was paid in cash?")) return;
+          b.disabled = true;
+          fetch(API + "/certificate-fees/" + encodeURIComponent(b.getAttribute("data-cert")) + "/record", { method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ method: "CASH" }) })
+            .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok || j.success === false) throw new Error(j.message || "Request failed"); }); })
+            .then(function () { loadCert(); reloadAll(); })
+            .catch(function (e) { alert(e.message); b.disabled = false; });
+        };
+      });
+    }).catch(function (e) { $("certList").innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; });
+  }
+
   function reloadAll() { page = 1; loadSummary(); loadTx(); if (!$("owePanel").hidden) loadOwe(); }
 
   $("period").addEventListener("change", function () { $("customBox").hidden = this.value !== "custom"; if (this.value !== "custom") reloadAll(); });
@@ -272,12 +304,13 @@
   $("prev").onclick = function () { if (page > 1) { page--; loadTx(); } };
   $("next").onclick = function () { page++; loadTx(); };
   function showTab(which) {
-    ["Tx", "Owe", "Exam"].forEach(function (k) { $("tab" + k).classList.toggle("on", k === which); });
-    $("txPanel").hidden = which !== "Tx"; $("owePanel").hidden = which !== "Owe"; $("examPanel").hidden = which !== "Exam";
+    ["Tx", "Owe", "Exam", "Cert"].forEach(function (k) { $("tab" + k).classList.toggle("on", k === which); });
+    $("txPanel").hidden = which !== "Tx"; $("owePanel").hidden = which !== "Owe"; $("examPanel").hidden = which !== "Exam"; $("certPanel").hidden = which !== "Cert";
   }
   $("tabTx").onclick = function () { showTab("Tx"); };
   $("tabOwe").onclick = function () { showTab("Owe"); loadOwe(); };
   $("tabExam").onclick = function () { showTab("Exam"); loadExam(); };
+  $("tabCert").onclick = function () { showTab("Cert"); loadCert(); };
   $("examSess").addEventListener("change", loadExam);
 
   $("mailBtn").onclick = function () {

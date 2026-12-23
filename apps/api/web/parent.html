@@ -67,10 +67,18 @@ function examHtml(f){
     return h+'</div>';
   }).join("");
 }
+function certHtml(f){
+  return (f.certificates||[]).map(function(x){
+    var h='<div class="feebox" style="margin-top:10px"><b>Certificate fee &middot; '+esc(x.title)+'</b><div class="amt">'+naira(x.fee)+'</div>';
+    if(x.status==="PAID")h+='<p class="ok">&#10004; Paid'+(x.paidAt?" on "+dt(x.paidAt):"")+'.'+(x.reference?rcpt(x.reference):"")+' <a href="/api/pdf/certificate/'+encodeURIComponent(x.id)+'" target="_blank" style="color:#064e3b;font-weight:bold">Download certificate</a></p>';
+    else h+='<p class="bad">Not paid</p><button type="button" class="paybtn certbtn" data-u="'+esc(f.userId)+'" data-c="'+esc(x.id)+'">Pay '+naira(x.fee)+' certificate fee with card</button><p class="sub" style="margin-top:8px">The certificate can be downloaded once this fee is paid.</p>';
+    return h+'</div>';
+  }).join("");
+}
 function renderFees(fees){
   fees.forEach(function(f){
     var el=document.getElementById("fee-"+f.userId);if(!el)return;
-    var ex=examHtml(f);
+    var ex=examHtml(f)+certHtml(f);
     if(!f.required){el.innerHTML='<b>Quarterly fee</b><p class="empty">No quarterly fee is set for this level.</p>'+ex;return;}
     var h='<b>Quarterly fee &middot; '+esc(f.label)+'</b><div class="amt">'+naira(f.amount)+'</div>';
     if(f.paid){h+='<p class="ok">&#10004; Paid. Your child has full access.</p>';}
@@ -83,7 +91,8 @@ function renderFees(fees){
       b.disabled=true;b.textContent="Opening payment...";say("");
       try{
         var isExam=b.classList.contains("exambtn");
-        var r=await fetch(isExam?"/api/parent/pay-exam":"/api/parent/pay-term",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:JSON.stringify(isExam?{childUserId:b.getAttribute("data-u"),sessionId:b.getAttribute("data-s")}:{childUserId:b.getAttribute("data-u")})});
+        var isCert=b.classList.contains("certbtn");
+        var r=await fetch(isCert?"/api/parent/pay-certificate":isExam?"/api/parent/pay-exam":"/api/parent/pay-term",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:JSON.stringify(isCert?{childUserId:b.getAttribute("data-u"),certificateId:b.getAttribute("data-c")}:isExam?{childUserId:b.getAttribute("data-u"),sessionId:b.getAttribute("data-s")}:{childUserId:b.getAttribute("data-u")})});
         var d=await r.json().catch(function(){return{};});
         if(!r.ok)throw new Error(d.message||"Unable to start the payment.");
         var url=d.authorizationUrl||(d.data&&d.data.authorizationUrl);
@@ -112,7 +121,7 @@ async function loadAll(){
       var vr=await fetch("/api/parent/verify/"+encodeURIComponent(ref),{credentials:"include"});
       var vd=await vr.json().catch(function(){return{};});
       if(!vr.ok)throw new Error(vd.message||"Could not confirm the payment.");
-      say(vd.exam||(vd.data&&vd.data.exam)?"Exam fee received. Thank you. Your child can now open Exam Registration and choose the subjects.":"Payment received. Thank you. Your child now has full access.",false);
+      say(vd.certificate||(vd.data&&vd.data.certificate)?"Certificate fee received. Thank you. You can now download the certificate.":vd.exam||(vd.data&&vd.data.exam)?"Exam fee received. Thank you. Your child can now open Exam Registration and choose the subjects.":"Payment received. Thank you. Your child now has full access.",false);
     }catch(e){say(e.message,true);}
     history.replaceState(null,"","parent.html");
   }

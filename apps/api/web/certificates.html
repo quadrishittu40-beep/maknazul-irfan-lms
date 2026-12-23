@@ -465,6 +465,32 @@
        LOAD CERTIFICATES
     ====================================================== */
 
+    async function payCertificateFee(id, btn) {
+      btn.disabled = true;
+      try {
+        const data = await apiRequest("/certificates/my/" + encodeURIComponent(id) + "/pay", { method: "POST" });
+        const url = (data.data || data).authorizationUrl;
+        if (!url) throw new Error("Unable to start the payment.");
+        window.location.href = url;
+      } catch (error) {
+        btn.disabled = false;
+        errorBox.textContent = error.message || "Unable to start the payment.";
+        errorBox.style.display = "block";
+      }
+    }
+
+    async function verifyReturnedPayment() {
+      const ref = new URLSearchParams(location.search).get("reference") || new URLSearchParams(location.search).get("trxref");
+      if (!ref || ref.indexOf("CRT-") !== 0) return;
+      try {
+        await apiRequest("/certificates/verify/" + encodeURIComponent(ref));
+      } catch (error) {
+        errorBox.textContent = error.message || "We could not confirm the payment yet. Refresh in a moment.";
+        errorBox.style.display = "block";
+      }
+      history.replaceState(null, "", "certificates.html");
+    }
+
     async function loadCertificates() {
       loading.style.display = "block";
       errorBox.style.display = "none";
@@ -559,7 +585,7 @@
               <div>
                 <strong>Status</strong>
                 <span>
-                  Issued
+                  ${certificate.feeStatus === "PAID" ? "Issued" : "Fee not paid"}
                 </span>
               </div>
 
@@ -567,6 +593,21 @@
 
             <div class="certificate-actions">
 
+              ${
+                certificate.feeStatus !== "PAID"
+                  ? `
+              <p style="width:100%;margin:0 0 8px;font-size:13px;color:#92400e">
+                A certificate fee of &#8358;${Number(certificate.feeAmount || 5000).toLocaleString("en-NG")}
+                must be paid before you can download or print this certificate.
+              </p>
+              <button
+                class="btn-primary"
+                onclick="payCertificateFee('${escapeHtml(certificate.id)}', this)"
+              >
+                Pay &#8358;${Number(certificate.feeAmount || 5000).toLocaleString("en-NG")} with card
+              </button>
+                  `
+                  : `
               <a
                 class="btn-primary"
                 style="text-decoration:none;display:inline-block;text-align:center"
@@ -581,6 +622,13 @@
               >
                 Print
               </button>
+              ${
+                certificate.feeReference
+                  ? `<a class="btn-secondary" style="text-decoration:none" target="_blank" href="/api/pdf/receipt/ref/${encodeURIComponent(certificate.feeReference)}">Fee receipt</a>`
+                  : ""
+              }
+                  `
+              }
 
               ${
                 certificate.certificateUrl
@@ -616,7 +664,7 @@
       const certificate =
         certificates[index];
 
-      if (!certificate) {
+      if (!certificate || certificate.feeStatus !== "PAID") {
         return;
       }
 
@@ -711,6 +759,7 @@
         return;
       }
 
+      await verifyReturnedPayment();
       await loadCertificates();
     })();
   </script>

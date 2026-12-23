@@ -217,6 +217,31 @@
         } catch (e) { note(e.message, false); tog.disabled = false; }
       });
       right.appendChild(tog);
+      var ed = el("button", "Edit", "small");
+      ed.addEventListener("click", async function () {
+        var t = prompt("Lecture title:", lec.title || "");
+        if (t === null) return;
+        var d = prompt("Notes / description:", lec.description || "");
+        if (d === null) return;
+        ed.disabled = true;
+        try {
+          await api("/lectures/" + encodeURIComponent(lec.id), { method: "PATCH", body: JSON.stringify({ title: t.trim(), description: d.trim() || null }) });
+          note("Lecture updated.", true);
+          await load();
+        } catch (e) { note(e.message, false); ed.disabled = false; }
+      });
+      right.appendChild(ed);
+      var dl = el("button", "Delete", "small");
+      dl.addEventListener("click", async function () {
+        if (!confirm("Delete this lecture with all its materials? This cannot be undone.")) return;
+        dl.disabled = true;
+        try {
+          await api("/lectures/" + encodeURIComponent(lec.id), { method: "DELETE" });
+          note("Lecture deleted.", true);
+          await load();
+        } catch (e) { note(e.message, false); dl.disabled = false; }
+      });
+      right.appendChild(dl);
       row.appendChild(right);
       ll.appendChild(row);
 
@@ -226,6 +251,15 @@
         var a = el("a", m.title + " (" + m.type + ")");
         a.href = m.fileUrl || "#"; a.target = "_blank"; a.rel = "noopener";
         mr.appendChild(a);
+        var rn = el("button", "Rename", "small");
+        rn.addEventListener("click", async function () {
+          var t = prompt("Material title:", m.title || "");
+          if (t === null || t.trim().length < 2) return;
+          rn.disabled = true;
+          try { await api("/lectures/materials/" + encodeURIComponent(m.id), { method: "PATCH", body: JSON.stringify({ title: t.trim() }) }); await load(); }
+          catch (e) { note(e.message, false); rn.disabled = false; }
+        });
+        mr.appendChild(rn);
         var rm = el("button", "Remove", "small");
         rm.addEventListener("click", async function () {
           rm.disabled = true;
@@ -424,7 +458,13 @@
         if (!confirm("Delete this test? This cannot be undone.")) return;
         db.disabled = true;
         try {
-          await api("/teacher-tests/" + encodeURIComponent(t.id), { method: "DELETE" });
+          try {
+            await api("/teacher-tests/" + encodeURIComponent(t.id), { method: "DELETE" });
+          } catch (e1) {
+            if (!/already taken/i.test(e1.message)) throw e1;
+            if (!confirm(e1.message + " Delete anyway?")) { db.disabled = false; return; }
+            await api("/teacher-tests/" + encodeURIComponent(t.id) + "?force=1", { method: "DELETE" });
+          }
           note("Deleted.", true);
           await load();
         } catch (e) { note(e.message, false); db.disabled = false; }
