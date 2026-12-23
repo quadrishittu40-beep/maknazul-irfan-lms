@@ -304,8 +304,12 @@ export async function certificatePdf(req: AuthenticatedRequest, res: Response) {
     const allowed =
       me.role === "ADMIN" ||
       cert.student.userId === me.id ||
-      (me.role === "TEACHER" && cert.course?.teacherId === me.id);
+      (me.role === "TEACHER" && cert.course?.teacherId === me.id) ||
+      (me.role === "PARENT" && (await canViewReceipt(req, cert.student.userId)));
     if (!allowed) return failure(res, "Access denied.", 403);
+    if (cert.feeStatus !== "PAID" && me.role !== "ADMIN") {
+      return failure(res, "The certificate fee of N" + Number(cert.feeAmount || 5000).toLocaleString("en-NG") + " must be paid before the certificate can be downloaded.", 402);
+    }
 
     const name = `${cert.student.user.firstName} ${cert.student.user.lastName}`;
     const doc = startPdf(res, `Certificate_${name}_${cert.certificateNumber}`, {
@@ -938,6 +942,28 @@ export async function receiptByReferencePdf(req: AuthenticatedRequest, res: Resp
         amount: Number(exam.amount),
         currency: "NGN",
         paidAt: exam.paidAt || exam.createdAt
+      });
+    }
+    const crt = await prisma.certificate.findUnique({
+      where: { feeReference: reference },
+      include: {
+        course: { select: { title: true } },
+        student: { include: { user: userSel } }
+      }
+    });
+    if (crt) {
+      if (!me || !(await canViewReceipt(req, crt.student.user.id))) return failure(res, "Access denied.", 403);
+      if (crt.feeStatus !== "PAID") return failure(res, "A receipt is only available for paid fees.", 400);
+      const u = crt.student.user;
+      return renderReceipt(res, {
+        reference: crt.feeReference || reference,
+        name: `${u.firstName} ${u.lastName}`.trim(),
+        email: shownEmail(u.email),
+        purpose: `Certificate Fee - ${crt.course?.title || "Academic Programme"}`,
+        method: String(crt.feeProvider || "").replace("_", " "),
+        amount: Number(crt.feeAmount || 0),
+        currency: "NGN",
+        paidAt: crt.feePaidAt || crt.createdAt
       });
     }
     return failure(res, "Payment not found.", 404);

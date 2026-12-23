@@ -1,3 +1,4 @@
+import { CERTIFICATE_FEE } from "../services/payment.service";
 import { Request, Response } from "express";
 
 import { prisma } from "../config/prisma";
@@ -468,7 +469,10 @@ export async function issueCertificate(
             normalizedCourseId,
 
           certificateUrl:
-            normalizedCertificateUrl
+            normalizedCertificateUrl,
+
+          feeAmount: CERTIFICATE_FEE,
+          feeStatus: "PENDING"
         },
 
         include: {
