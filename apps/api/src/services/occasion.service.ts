@@ -18,7 +18,7 @@ async function everyone(): Promise<Person[]> {
     where: {
       isActive: true,
       OR: [
-        { role: { in: ["TEACHER", "ADMIN", "PARENT"] as any } },
+        { role: { in: ["TEACHER", "ADMIN", "BURSAR", "PARENT"] as any } },
         { role: "STUDENT" as any, studentProfile: { status: { in: ["APPROVED", "ENROLLED"] as any } } }
       ]
     },
@@ -226,6 +226,92 @@ export async function sendMilestoneWishes(): Promise<{ graduates: number; promot
     }
   } catch (e) {
     console.error("sendMilestoneWishes failed:", e);
+  }
+  return out;
+}
+
+
+/* =========================================================
+   ISLAMIC DAY WISHES: the start of every lunar month and the notable Islamic days.
+   The Hijri date comes from the Umm al-Qura calendar (Lagos time). Moon sighting in Nigeria can
+   differ by a day: set HIJRI_OFFSET_DAYS in Render (for example -1 or 1) to shift it.
+========================================================= */
+const HIJRI_MONTHS = [
+  "Muharram", "Safar", "Rabi' al-Awwal", "Rabi' al-Thani", "Jumada al-Ula", "Jumada al-Akhirah",
+  "Rajab", "Sha'ban", "Ramadan", "Shawwal", "Dhul Qa'dah", "Dhul Hijjah"
+];
+
+export function hijriToday(offsetDays = Number(process.env.HIJRI_OFFSET_DAYS || 0)) {
+  const d = new Date(Date.now() + offsetDays * 86400000);
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat("en-u-ca-islamic-umalqura-nu-latn", { day: "numeric", month: "numeric", year: "numeric", timeZone: "Africa/Lagos" })
+      .formatToParts(d)
+      .map((x) => [x.type, x.value])
+  ) as any;
+  return { day: Number(parts.day), month: Number(parts.month), year: Number(parts.year) };
+}
+
+const NEW_MOON_DUA =
+  "Dua for the new moon: Allahumma ahillahu 'alayna bil-yumni wal-iman, was-salamati wal-Islam, rabbi wa rabbukallah (O Allah, bring it over us with blessing and faith, safety and Islam. My Lord and your Lord is Allah).";
+
+export function islamicMessage(h: { day: number; month: number; year: number }): Msg | null {
+  const { day, month, year } = h;
+  const name = HIJRI_MONTHS[month - 1];
+  if (month === 1 && day === 1)
+    return { title: `Happy Islamic New Year ${year} AH`, body: `Today is 1 Muharram ${year} AH, the beginning of the Islamic New Year. May Allah make it a year of barakah, safety, beneficial knowledge and obedience for you and your family. ${NEW_MOON_DUA}` };
+  if (month === 1 && day === 10)
+    return { title: "Day of Ashura", body: "Today is 10 Muharram, the Day of Ashura. The Prophet (peace be upon him) fasted it and encouraged us to fast it with the day before or after. May Allah accept your fasting and good deeds." };
+  if (month === 3 && day === 12)
+    return { title: "Mawlid an-Nabi", body: "Today is 12 Rabi' al-Awwal, the day many remember the birth of our Prophet Muhammad (peace be upon him). Let us renew our love for him by sending salawat upon him, studying his seerah and following his Sunnah. May Allah gather us with him in Jannah." };
+  if (month === 7 && day === 27)
+    return { title: "Isra' wal-Mi'raj", body: "Tonight many remember Isra' wal-Mi'raj, the Prophet's (peace be upon him) night journey to Jerusalem and ascension through the heavens, when the five daily prayers were prescribed. Let us renew our commitment to the prayer. May Allah make us steadfast in it." };
+  if (month === 9 && day === 1)  if (month === 9 && day === 1)
+    return { title: "Ramadan Mubarak", body: `Ramadan ${year} AH begins today. Ramadan Mubarak! May Allah help us to fast and stand in prayer with faith, accept our worship and forgive our sins. ${NEW_MOON_DUA}` };
+  if (month === 9 && day === 21)
+    return { title: "The last ten nights of Ramadan", body: "The last ten nights of Ramadan begin tonight, and Laylat al-Qadr is among them. Strive in prayer, Qur'an and du'a. May Allah grant us the night of Qadr and accept from us." };
+  if (month === 10 && day === 1)
+    return { title: "Eid Mubarak - Eid al-Fitr", body: "Eid Mubarak! Taqabbalallahu minna wa minkum - may Allah accept our fasting and worship. Wishing you and your family a blessed and joyful Eid al-Fitr from everyone at MAKNAZUL IRFAN ACADEMY." };
+  if (month === 12 && day === 1)
+    return { title: "The first ten days of Dhul Hijjah", body: `Dhul Hijjah ${year} AH begins today. The first ten days are the best days of the year for good deeds: increase in dhikr, takbir, Qur'an, charity and fasting. ${NEW_MOON_DUA}` };
+  if (month === 12 && day === 9)
+    return { title: "Day of Arafah", body: "Today is the Day of Arafah. Fasting it expiates the sins of the previous and the coming year for those who are not performing Hajj. Make plenty of du'a today; may Allah accept our du'as and the Hajj of the pilgrims." };
+  if (month === 12 && day === 10)
+    return { title: "Eid Mubarak - Eid al-Adha", body: "Eid Mubarak! Taqabbalallahu minna wa minkum. Wishing you and your family a blessed Eid al-Adha, and may Allah accept your sacrifice and good deeds. From everyone at MAKNAZUL IRFAN ACADEMY." };
+  if (day === 1)
+    return { title: `A new Islamic month: ${name} ${year} AH`, body: `A new Islamic month begins today: ${name} ${year} AH. May Allah make it a month of goodness, barakah, safety and obedience for you and your family. ${NEW_MOON_DUA}` };
+  return null;
+}
+
+export async function sendIslamicWishes(): Promise<{ hijri: string; sent: boolean; notices: number; emails: number }> {
+  const h = hijriToday();
+  const out = { hijri: `${h.day}/${h.month}/${h.year}`, sent: false, notices: 0, emails: 0 };
+  try {
+    const msg = islamicMessage(h);
+    if (!msg) return out;
+    const key = `hijri:${h.year}-${h.month}-${h.day}`;
+    if (await done(key)) return out;
+    await markTask(key, msg.title);
+    const people = await everyone();
+    let emailsLeft = EMAIL_CAP;
+    for (const p of people) {
+      try {
+        await prisma.notification.create({ data: { userId: p.id, type: "SYSTEM", title: msg.title, message: msg.body } });
+        out.notices++;
+      } catch (e) {
+        console.error("islamic wish notice failed:", e);
+      }
+      if (mailConfigured() && validEmail(p.email) && !/\.local$/i.test(p.email) && emailsLeft > 0) {
+        const ok = await sendMail(
+          p.email,
+          `${msg.title} - MAKNAZUL IRFAN ACADEMY`,
+          `Assalamu alaikum ${p.firstName},\n\n${msg.body}\n\nWith warm wishes from everyone at MAKNAZUL IRFAN ACADEMY.`
+        );
+        if (ok) { out.emails++; emailsLeft--; }
+      }
+    }
+    out.sent = true;
+  } catch (e) {
+    console.error("sendIslamicWishes failed:", e);
   }
   return out;
 }
