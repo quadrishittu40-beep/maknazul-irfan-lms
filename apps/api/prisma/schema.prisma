@@ -906,9 +906,10 @@ model Certificate {
   feeAmount    Decimal?         @db.Decimal(12, 2)
   feeStatus    PaymentStatus    @default(PAID)
   feeProvider  PaymentProvider?
-  feeReference String?          @unique
+  feeReference String?
   feePaidAt    DateTime?
 
+  @@index([feeReference])
   @@index([studentId])
   @@index([courseId])
 
