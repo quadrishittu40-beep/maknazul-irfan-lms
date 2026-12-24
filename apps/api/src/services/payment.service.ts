@@ -357,7 +357,7 @@ export async function processPaystackWebhook(payload: any) {
 
   /* Certificate fee */
   if (String(reference).startsWith("CRT-")) {
-    const cert = await prisma.certificate.findUnique({
+    const cert = await prisma.certificate.findFirst({
       where: { feeReference: reference },
       include: { student: { select: { userId: true } } }
     });
@@ -681,7 +681,7 @@ export async function initializeCertificatePayment(userId: string, certificateId
 
 export async function verifyCertificatePayment(userId: string, reference: string) {
   const student = await prisma.studentProfile.findUnique({ where: { userId }, select: { id: true } });
-  const cert = student ? await prisma.certificate.findUnique({ where: { feeReference: reference } }) : null;
+  const cert = student ? await prisma.certificate.findFirst({ where: { feeReference: reference } }) : null;
   if (!student || !cert || cert.studentId !== student.id) throw new Error("Payment record not found.");
   if (cert.feeStatus === "PAID") return cert;
   const result = await paystackRequest<PaystackVerifyResponse>(
