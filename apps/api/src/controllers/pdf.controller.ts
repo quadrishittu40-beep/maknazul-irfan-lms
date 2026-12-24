@@ -944,7 +944,7 @@ export async function receiptByReferencePdf(req: AuthenticatedRequest, res: Resp
         paidAt: exam.paidAt || exam.createdAt
       });
     }
-    const crt = await prisma.certificate.findUnique({
+    const crt = await prisma.certificate.findFirst({
       where: { feeReference: reference },
       include: {
         course: { select: { title: true } },
