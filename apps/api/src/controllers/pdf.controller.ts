@@ -1070,6 +1070,136 @@ async function overallPosition(sp: any): Promise<{ text: string; of: number } | 
   }
 }
 
+
+/* =========================================================
+   SESSION (ANNUAL) REPORT CARD: the term results of one academic session together.
+   A result belongs to the term whose Resumption date (Academic Calendar) is the latest one on or before the
+   date the test was submitted / the score was entered.
+========================================================= */
+type TermWin = { session: string; name: string; start: Date };
+
+async function termWindows(): Promise<TermWin[]> {
+  const ev = await prisma.calendarEvent.findMany({ where: { type: "RESUMPTION", term: { not: null } }, orderBy: { startDate: "asc" } });
+  const seen = new Set<string>();
+  const wins: TermWin[] = [];
+  for (const e of ev) {
+    const k = `${e.session}|${e.term}`;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    wins.push({ session: e.session, name: String(e.term), start: e.startDate });
+  }
+  return wins;
+}
+
+function windowIndex(d: Date, wins: TermWin[]) {
+  let idx = 0;
+  wins.forEach((w, i) => { if (w.start.getTime() <= d.getTime()) idx = i; });
+  return idx;
+}
+
+type SessionCourse = { title: string; teacherId: string | null; terms: KindPcts[] };
+
+/* every student's results for the session, bucketed by course and term slot */
+async function sessionBuckets(where: { userIds?: string[]; courseId?: string }, wins: TermWin[], slots: number[]) {
+  const slotOf = new Map<number, number>();
+  slots.forEach((g, i) => slotOf.set(g, i));
+  const [att, man] = await Promise.all([
+    prisma.testAttempt.findMany({
+      where: { status: "SUBMITTED", ...(where.userIds ? { studentId: { in: where.userIds } } : {}), ...(where.courseId ? { test: { courseId: where.courseId } } : {}) },
+      select: { studentId: true, percentage: true, submittedAt: true, startedAt: true, test: { select: { courseId: true, kind: true } } }
+    }),
+    prisma.manualScore.findMany({
+      where: { ...(where.userIds ? { studentUserId: { in: where.userIds } } : {}), ...(where.courseId ? { courseId: where.courseId } : {}) },
+      select: { studentUserId: true, courseId: true, score: true, maxScore: true, kind: true, createdAt: true }
+    })
+  ]);
+  const out = new Map<string, Map<string, KindPcts[]>>();
+  const add = (uid: string, cid: string, when: Date, exam: boolean, pct: number) => {
+    const slot = slotOf.get(windowIndex(when, wins));
+    if (slot === undefined) return;
+    const cm = out.get(uid) || new Map<string, KindPcts[]>();
+    const terms = cm.get(cid) || slots.map(() => ({ test: [], exam: [] } as KindPcts));
+    (exam ? terms[slot].exam : terms[slot].test).push(pct);
+    cm.set(cid, terms);
+    out.set(uid, cm);
+  };
+  att.forEach((a) => add(a.studentId, a.test.courseId || "none", a.submittedAt || a.startedAt, isExamKind(a.test.kind), a.percentage !== null ? Number(a.percentage) : 0));
+  man.forEach((m) => add(m.studentUserId, m.courseId, m.createdAt, isExamKind(m.kind), Math.max(0, Math.min(100, (Number(m.score) / (Number(m.maxScore) || 100)) * 100))));
+  return out;
+}
+
+/* a course's yearly figure: the average of the terms that have results */
+function annualOf(terms: KindPcts[]) {
+  const ps = terms.filter((k) => k.test.length || k.exam.length).map((k) => weightedScore(k).pct);
+  return ps.length ? ps.reduce((t, n) => t + n, 0) / ps.length : null;
+}
+
+async function buildSessionCard(sp: any, targetId: string, viewer: any, wantedSession: string) {
+  const wins = await termWindows();
+  if (!wins.length) return null;
+  let session = wantedSession;
+  if (!session || !wins.some((w) => w.session === session)) {
+    const cur = wins.filter((w) => w.start.getTime() <= Date.now());
+    session = (cur.length ? cur[cur.length - 1] : wins[0]).session;
+  }
+  const slots: number[] = [];
+  wins.forEach((w, i) => { if (w.session === session && slots.length < 3) slots.push(i); });
+  const termNames = slots.map((g, i) => `Term ${i + 1}`);
+  const termLabels = slots.map((g) => wins[g].name);
+
+  const mine = (await sessionBuckets({ userIds: [targetId] }, wins, slots)).get(targetId) || new Map<string, KindPcts[]>();
+  const cids = Array.from(mine.keys()).filter((c) => c !== "none");
+  const courses = cids.length ? await prisma.course.findMany({ where: { id: { in: cids } }, select: { id: true, title: true, teacherId: true } }) : [];
+  const cmap = new Map(courses.map((c) => [c.id, c]));
+
+  const rows: any[] = [];
+  let count = 0;
+  for (const [cid, terms] of Array.from(mine.entries())) {
+    const c = cmap.get(cid);
+    if (!c) continue;
+    if (viewer.role === "TEACHER" && viewer.id !== targetId && c.teacherId !== viewer.id) continue;
+    const avg = annualOf(terms);
+    if (avg === null) continue;
+    terms.forEach((k) => { count += k.test.length + k.exam.length; });
+    rows.push({ cid, title: c.title, termTotals: terms.map((k) => (k.test.length || k.exam.length ? weightedScore(k).total : null)), avg, grade: gradeFor(avg), position: "-" });
+  }
+  rows.sort((a, b) => a.title.localeCompare(b.title));
+  for (const r of rows.slice(0, 8)) {
+    try {
+      const all = await sessionBuckets({ courseId: r.cid }, wins, slots);
+      const avgs = Array.from(all.entries()).map(([uid, cm]) => ({ uid, a: annualOf(cm.get(r.cid) || []) })).filter((x) => x.a !== null) as { uid: string; a: number }[];
+      const me = avgs.find((x) => x.uid === targetId);
+      if (me) r.position = `${ordinal(avgs.filter((x) => x.a > me.a + 0.005).length + 1)} of ${avgs.length}`;
+    } catch { /* position is optional */ }
+  }
+  const overall = rows.length ? rows.reduce((t, r) => t + r.avg, 0) / rows.length : 0;
+
+  // overall position among the class (or the level) for the same session
+  let position: { text: string; of: number } | null = null;
+  try {
+    const rankIn = async (where: any) => {
+      const peers = await prisma.studentProfile.findMany({ where: { status: { in: ["APPROVED", "ENROLLED"] as any }, ...where }, select: { userId: true } });
+      const ids = peers.map((x) => x.userId);
+      if (!ids.length) return null;
+      const data = await sessionBuckets({ userIds: ids }, wins, slots);
+      const avgs = Array.from(data.entries()).map(([uid, cm]) => {
+        const ps = Array.from(cm.values()).map(annualOf).filter((x) => x !== null) as number[];
+        return { uid, a: ps.length ? ps.reduce((t, n) => t + n, 0) / ps.length : null };
+      }).filter((x) => x.a !== null) as { uid: string; a: number }[];
+      const me = avgs.find((x) => x.uid === targetId);
+      if (!me) return null;
+      return { of: avgs.length, pos: avgs.filter((x) => x.a > me.a + 0.005).length + 1 };
+    };
+    let r: { of: number; pos: number } | null = null;
+    if (sp?.classId) { r = await rankIn({ classId: sp.classId }); if (r && r.of < 2) r = null; }
+    if (!r && sp?.levelId) r = await rankIn({ levelId: sp.levelId });
+    if (r) position = { text: ordinal(r.pos), of: r.of };
+  } catch (e) {
+    console.error("session position skipped:", e);
+  }
+  return { session, termNames, termLabels, slotCount: slots.length, rows, overall, count, position };
+}
+
 export async function reportCardPdf(req: AuthenticatedRequest, res: Response) {
   try {
     const me = req.user!;
@@ -1081,6 +1211,13 @@ export async function reportCardPdf(req: AuthenticatedRequest, res: Response) {
     const { user, card } = loaded;
     if (user.role !== "STUDENT") return failure(res, "Report cards are for students only.", 400);
     const sp: any = user.studentProfile;
+
+    const sessionScope = String((req.query as any)?.scope || "") === "session";
+    let sess: Awaited<ReturnType<typeof buildSessionCard>> = null;
+    if (sessionScope) {
+      sess = await buildSessionCard(sp, targetId, me, String((req.query as any)?.session || ""));
+      if (!sess) return failure(res, "The term dates are not set yet. The admin must add each term's Resumption date, with the term name, in the Academic Calendar.", 400);
+    }
 
     const attempts = await prisma.testAttempt.findMany({
       where: {
@@ -1128,7 +1265,8 @@ export async function reportCardPdf(req: AuthenticatedRequest, res: Response) {
     } catch (e) {
       console.error("report card manual scores skipped:", e);
     }
-    const nScores = attempts.length + manualCount;
+    let nScores = attempts.length + manualCount;
+    if (sess) nScores = sess.count;
     const positions = new Map<string, string>();
     for (const cid of Array.from(byCourse.keys()).slice(0, 8)) {
       if (cid === "none") continue;
@@ -1140,12 +1278,13 @@ export async function reportCardPdf(req: AuthenticatedRequest, res: Response) {
         /* position is optional */
       }
     }
-    const rows = Array.from(byCourse.entries()).map(([cid, c]) => {
+    let rows: any[] = Array.from(byCourse.entries()).map(([cid, c]) => {
       const w = weightedScore(c.kinds);
       return { title: c.title, taken: c.pcts.length, test30: w.test30, exam70: w.exam70, total: w.total, avg: w.pct, grade: gradeFor(w.pct), position: positions.get(cid) || "-" };
     });
     // overall average: the average of the course results (each worked out with tests 30 and exams 70)
-    const overall = rows.length ? rows.reduce((t, r) => t + r.avg, 0) / rows.length : 0;
+    let overall = rows.length ? rows.reduce((t, r) => t + r.avg, 0) / rows.length : 0;
+    if (sess) { rows = sess.rows; overall = sess.overall; }
 
     // live class attendance for the student's enrolled courses
     let attendedCount = 0;
@@ -1251,7 +1390,7 @@ export async function reportCardPdf(req: AuthenticatedRequest, res: Response) {
       ["Student ID", card.idNumber],
       ["Level", sp?.level?.name || "-"],
       ["Class", sp?.class?.name || "-"],
-      ["Status", sp?.status ? String(sp.status) : "-"],
+      sess ? ["Session", `${sess.session} (annual report)`] : ["Status", sp?.status ? String(sp.status) : "-"],
       ["Date issued", fmtDate(new Date())]
     ];
     info.forEach(([k, v]) => {
@@ -1261,7 +1400,7 @@ export async function reportCardPdf(req: AuthenticatedRequest, res: Response) {
     });
 
     // summary boxes
-    const overallPos = nScores && !(me.role === "TEACHER" && me.id !== targetId) ? await overallPosition(sp) : null;
+    const overallPos = sess ? sess.position : nScores && !(me.role === "TEACHER" && me.id !== targetId) ? await overallPosition(sp) : null;
     const by = 236;
     const boxes: Array<[string, string]> = [
       [overallPos ? `POSITION OF ${overallPos.of}` : "POSITION", overallPos ? overallPos.text : "-"],
@@ -1295,14 +1434,24 @@ export async function reportCardPdf(req: AuthenticatedRequest, res: Response) {
       doc.font("Body").fontSize(8).fillColor(GREY).text(`(top ${shownRows.length} of ${rows.length} courses)`, 330, y + 2, { width: 220, align: "right", lineBreak: false });
     }
     y += 20;
-    const cols = [
-      { t: "Course", x: 50, w: 190 },
-      { t: "Test /30", x: 242, w: 56 },
-      { t: "Exam /70", x: 300, w: 60 },
-      { t: "Total /100", x: 362, w: 66 },
-      { t: "Grade", x: 430, w: 44 },
-      { t: "Position", x: 476, w: 74 }
-    ];
+    const cols = sess
+      ? [
+          { t: "Course", x: 50, w: 140 },
+          { t: sess.termNames[0] ? `${sess.termNames[0]} /100` : "", x: 192, w: 56 },
+          { t: sess.termNames[1] ? `${sess.termNames[1]} /100` : "", x: 250, w: 56 },
+          { t: sess.termNames[2] ? `${sess.termNames[2]} /100` : "", x: 308, w: 56 },
+          { t: "Annual Avg", x: 366, w: 62 },
+          { t: "Grade", x: 430, w: 44 },
+          { t: "Position", x: 476, w: 74 }
+        ]
+      : [
+          { t: "Course", x: 50, w: 190 },
+          { t: "Test /30", x: 242, w: 56 },
+          { t: "Exam /70", x: 300, w: 60 },
+          { t: "Total /100", x: 362, w: 66 },
+          { t: "Grade", x: 430, w: 44 },
+          { t: "Position", x: 476, w: 74 }
+        ];
     doc.rect(50, y - 3, 500, 18).fill(GREEN);
     doc.fillColor("#ffffff").font("Body-Bold").fontSize(9);
     cols.forEach((c) => doc.text(c.t, c.x + 3, y, { width: c.w, lineBreak: false }));
@@ -1315,13 +1464,22 @@ export async function reportCardPdf(req: AuthenticatedRequest, res: Response) {
       if (i % 2 === 0) doc.rect(50, y - 3, 500, ROW_H).fill("#f3f7f5");
       doc.fillColor("#111111").font("Body").fontSize(9);
       doc.text(r.title, cols[0].x + 3, y, { width: cols[0].w - 6, height: 12, ellipsis: true, lineBreak: false });
-      doc.text(r.test30 === null ? "-" : r.test30.toFixed(1), cols[1].x + 3, y, { width: cols[1].w, lineBreak: false });
-      doc.text(r.exam70 === null ? "-" : r.exam70.toFixed(1), cols[2].x + 3, y, { width: cols[2].w, lineBreak: false });
-      doc.font("Body-Bold").text(r.total.toFixed(1), cols[3].x + 3, y, { width: cols[3].w, lineBreak: false });
+      const gi = sess ? 5 : 4;
+      if (sess) {
+        for (let t = 0; t < 3; t++) {
+          const v = sess.slotCount > t ? r.termTotals[t] : null;
+          doc.text(sess.slotCount > t ? (v === null || v === undefined ? "-" : v.toFixed(1)) : "", cols[1 + t].x + 3, y, { width: cols[1 + t].w, lineBreak: false });
+        }
+        doc.font("Body-Bold").text(r.avg.toFixed(1), cols[4].x + 3, y, { width: cols[4].w, lineBreak: false });
+      } else {
+        doc.text(r.test30 === null ? "-" : r.test30.toFixed(1), cols[1].x + 3, y, { width: cols[1].w, lineBreak: false });
+        doc.text(r.exam70 === null ? "-" : r.exam70.toFixed(1), cols[2].x + 3, y, { width: cols[2].w, lineBreak: false });
+        doc.font("Body-Bold").text(r.total.toFixed(1), cols[3].x + 3, y, { width: cols[3].w, lineBreak: false });
+      }
       doc.font("Body-Bold").fillColor(r.grade === "F" || r.grade === "E" ? "#a12626" : "#176b3a")
-        .text(r.grade, cols[4].x + 3, y, { width: cols[4].w, lineBreak: false });
+        .text(r.grade, cols[gi].x + 3, y, { width: cols[gi].w, lineBreak: false });
       doc.font("Body").fillColor("#111111")
-        .text(r.position, cols[5].x + 3, y, { width: cols[5].w, lineBreak: false });
+        .text(r.position, cols[gi + 1].x + 3, y, { width: cols[gi + 1].w, lineBreak: false });
       y += ROW_H;
     });
 
@@ -1418,7 +1576,9 @@ export async function reportCardPdf(req: AuthenticatedRequest, res: Response) {
     drawStamp(doc, w - 120, fy + 92, 56);
 
     doc.font("Body").fontSize(7.5).fillColor(GREY).text(
-      "Tests carry 30 marks and exams 70 marks.  Grade: A 70-100  B 60-69  C 50-59  D 40-49  E 30-39  F below 30.",
+      sess
+        ? `Annual report: ${sess.termLabels.map((t, i) => `Term ${i + 1} = ${t}`).join(", ")}. Each term: tests 30 + exams 70 marks. Annual average = average of the terms with results.  Grade: A 70-100  B 60-69  C 50-59  D 40-49  E 30-39  F below 30.`
+        : "Tests carry 30 marks and exams 70 marks.  Grade: A 70-100  B 60-69  C 50-59  D 40-49  E 30-39  F below 30.",
       50, h - 40, { width: w - 100, align: "center" }
     );
     doc.end();
