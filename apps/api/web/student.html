@@ -529,6 +529,14 @@
         </div>
       </div>
 
+      <h2 class="section-title">
+        My Attendance
+      </h2>
+
+      <div id="attendanceBox" class="loading">
+        Loading attendance...
+      </div>
+
     </section>
 
 
@@ -2035,6 +2043,24 @@ document.addEventListener(
         '<a href="fees.html" style="color:#064e3b;font-weight:bold">Pay now</a>';
       m.insertBefore(b, m.firstChild);
     }).catch(function () {});
+})();
+</script>
+<script>
+(async function(){
+  var box=document.getElementById("attendanceBox");
+  if(!box)return;
+  function e(s){return String(s==null?"":s).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c];});}
+  try{
+    var r=await fetch("/api/attendance/my",{credentials:"include"});
+    var a=await r.json();
+    if(!r.ok||!a.overall)throw new Error("x");
+    box.className="";
+    if(!a.overall.days){box.innerHTML='<p style="color:#68756d">No attendance has been marked yet.</p>';return;}
+    var h='<p style="margin-bottom:8px"><b>'+(a.overall.percent===null?"-":a.overall.percent+"%")+'</b> overall &middot; Present '+a.overall.present+' &middot; Late '+a.overall.late+' &middot; Absent '+a.overall.absent+' &middot; Excused '+a.overall.excused+'</p>';
+    h+='<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:14px"><tr><th style="text-align:left;padding:6px">Course</th><th style="text-align:left;padding:6px">Days</th><th style="text-align:left;padding:6px">Present</th><th style="text-align:left;padding:6px">Late</th><th style="text-align:left;padding:6px">Absent</th><th style="text-align:left;padding:6px">%</th></tr>'
+     +a.courses.map(function(x){return'<tr><td style="padding:6px;border-top:1px solid #e3ebe6">'+e(x.course)+'</td><td style="padding:6px;border-top:1px solid #e3ebe6">'+x.days+'</td><td style="padding:6px;border-top:1px solid #e3ebe6">'+x.present+'</td><td style="padding:6px;border-top:1px solid #e3ebe6">'+x.late+'</td><td style="padding:6px;border-top:1px solid #e3ebe6">'+x.absent+'</td><td style="padding:6px;border-top:1px solid #e3ebe6">'+(x.percent===null?"-":x.percent+"%")+'</td></tr>';}).join("")+'</table></div>';
+    box.innerHTML=h;
+  }catch(x){box.className="";box.innerHTML='<p style="color:#68756d">Attendance is not available right now.</p>';}
 })();
 </script>
 </body>

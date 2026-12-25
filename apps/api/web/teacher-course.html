@@ -144,6 +144,17 @@
     <p style="margin-bottom:10px"><a id="sheetLink" href="#" style="display:inline-block;background:#d4af37;color:#1a1a1a;text-decoration:none;font-weight:bold;padding:9px 14px;border-radius:7px;font-size:14px">Result Sheet (PDF)</a></p>
     <div id="studentList"><p class="empty">Loading...</p></div>
   </div>
+  <div class="card">
+    <h2>Class register (attendance)</h2>
+    <label for="attDate">Date</label>
+    <input type="date" id="attDate">
+    <div id="attList" style="margin-top:10px"><p class="empty">Loading...</p></div>
+    <button class="green" id="attSave" style="display:none">Save register</button>
+    <button id="attAll" style="display:none;margin-left:6px">Mark all present</button>
+    <h2 style="margin-top:22px;font-size:16px">Totals for this course</h2>
+    <div id="attSummary"><p class="empty">Loading...</p></div>
+  </div>
+
 </main>
 
 <script>
@@ -700,6 +711,69 @@
     } catch (e) { box.textContent = ""; note(e.message, false); }
   }
   document.getElementById("sSearch").addEventListener("click", searchStudents);
+
+  /* ---------- Class register ---------- */
+  var attData = null;
+  function escA(t) { return String(t == null ? "" : t).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+  async function loadRegister() {
+    var box = document.getElementById("attList");
+    var date = document.getElementById("attDate").value;
+    try {
+      var d = await api("/attendance/course/" + encodeURIComponent(courseId) + (date ? "?date=" + encodeURIComponent(date) : ""));
+      attData = d;
+      if (!date) document.getElementById("attDate").value = d.date;
+      document.getElementById("attDate").max = d.today;
+      if (!d.students.length) {
+        box.innerHTML = '<p class="empty">No students are enrolled in this course yet.</p>';
+        document.getElementById("attSave").style.display = "none";
+        document.getElementById("attAll").style.display = "none";
+        return;
+      }
+      var opts = [["PRESENT", "Present"], ["LATE", "Late"], ["ABSENT", "Absent"], ["EXCUSED", "Excused"]];
+      box.innerHTML = d.students.map(function (s) {
+        return '<div class="item"><div><b>' + escA(s.name) + '</b></div><div style="display:flex;gap:6px;flex-wrap:wrap">'
+          + '<select class="attSel" data-u="' + escA(s.userId) + '" style="width:auto"><option value="">- not marked -</option>'
+          + opts.map(function (o) { return '<option value="' + o[0] + '"' + (s.status === o[0] ? " selected" : "") + ">" + o[1] + "</option>"; }).join("")
+          + '</select><input class="attNote" data-u="' + escA(s.userId) + '" placeholder="Note" value="' + escA(s.note) + '" style="width:150px;padding:8px;font-size:13px"></div></div>';
+      }).join("");
+      document.getElementById("attSave").style.display = "";
+      document.getElementById("attAll").style.display = "";
+    } catch (e) { box.innerHTML = ""; note(e.message, false); }
+  }
+  async function loadAttSummary() {
+    var box = document.getElementById("attSummary");
+    try {
+      var d = await api("/attendance/course/" + encodeURIComponent(courseId) + "/summary");
+      if (!d.students.length) { box.innerHTML = '<p class="empty">No attendance has been marked yet.</p>'; return; }
+      box.innerHTML = '<p class="empty">' + d.days + ' class day(s) marked.</p><div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:14px"><tr><th style="text-align:left;padding:6px">Student</th><th>Days</th><th>Present</th><th>Late</th><th>Absent</th><th>Excused</th><th>%</th></tr>'
+        + d.students.map(function (s) { return '<tr><td style="padding:6px;border-top:1px solid #e3ebe6">' + escA(s.name) + '</td><td style="text-align:center">' + s.days + '</td><td style="text-align:center">' + s.present + '</td><td style="text-align:center">' + s.late + '</td><td style="text-align:center">' + s.absent + '</td><td style="text-align:center">' + s.excused + '</td><td style="text-align:center">' + (s.percent === null ? "-" : s.percent + "%") + "</td></tr>"; }).join("")
+        + "</table></div>";
+    } catch (e) { box.innerHTML = '<p class="empty">' + escA(e.message) + "</p>"; }
+  }
+  document.getElementById("attDate").addEventListener("change", loadRegister);
+  document.getElementById("attAll").addEventListener("click", function () {
+    Array.prototype.forEach.call(document.querySelectorAll(".attSel"), function (s) { if (!s.value) s.value = "PRESENT"; });
+  });
+  document.getElementById("attSave").addEventListener("click", async function () {
+    var btn = this;
+    var notes = {};
+    Array.prototype.forEach.call(document.querySelectorAll(".attNote"), function (n) { notes[n.getAttribute("data-u")] = n.value; });
+    var records = [];
+    Array.prototype.forEach.call(document.querySelectorAll(".attSel"), function (s) {
+      if (s.value) records.push({ studentId: s.getAttribute("data-u"), status: s.value, note: notes[s.getAttribute("data-u")] || "" });
+    });
+    if (!records.length) { note("Mark at least one student first.", false); return; }
+    btn.disabled = true;
+    try {
+      var d = await api("/attendance/course/" + encodeURIComponent(courseId), {
+        method: "POST", body: JSON.stringify({ date: document.getElementById("attDate").value, records: records })
+      });
+      note("Register saved (" + d.saved + " students).", true);
+      loadAttSummary();
+    } catch (e) { note(e.message, false); }
+    btn.disabled = false;
+  });
+  if (courseId) { loadRegister(); loadAttSummary(); }
 
   if (!courseId) {
     note("No course selected. Go back to the teacher portal.", false);

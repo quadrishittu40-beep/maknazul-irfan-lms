@@ -54,8 +54,40 @@ function render(children){
     h+=c.recentResults.length?'<div class="tablewrap"><table><tr><th>Test</th><th>Course</th><th>Score</th><th>Result</th><th>Date</th></tr>'+c.recentResults.map(function(r){return'<tr><td>'+esc(r.test)+'</td><td>'+esc(r.course)+'</td><td>'+r.percentage+'%</td><td class="'+(r.passed?"ok":"bad")+'">'+(r.passed?"Passed":"Failed")+'</td><td>'+dt(r.date)+'</td></tr>';}).join("")+'</table></div>':'<p class="empty">No results yet.</p>';
     h+='<h2>Course payments</h2>';
     h+=c.payments.length?'<div class="tablewrap"><table><tr><th>Course</th><th>Amount</th><th>Status</th><th>Date</th><th>Receipt</th></tr>'+c.payments.map(function(p){return'<tr><td>'+esc(p.course)+'</td><td>'+naira(p.amount)+'</td><td class="'+(p.status==="PAID"?"ok":"")+'">'+esc(p.status)+'</td><td>'+dt(p.date)+'</td><td>'+(p.status==="PAID"?rcpt(p.reference):"")+'</td></tr>';}).join("")+'</table></div>':'<p class="empty">No payments yet.</p>';
+    h+='<div id="att-'+esc(c.userId)+'"></div><div id="hist-'+esc(c.userId)+'"></div>';
     return h+'</div>';
   }).join("");
+}
+function attHtml(a){
+  var h='<h2>Class attendance (teacher register)</h2>';
+  if(!a||!a.overall||!a.overall.days)return h+'<p class="empty">No attendance has been marked yet.</p>';
+  h+='<div class="boxes"><div class="box"><b>'+(a.overall.percent===null?"-":a.overall.percent+"%")+'</b><span>Attendance</span></div><div class="box"><b>'+a.overall.present+'</b><span>Present</span></div><div class="box"><b>'+a.overall.late+'</b><span>Late</span></div><div class="box"><b>'+a.overall.absent+'</b><span>Absent</span></div><div class="box"><b>'+a.overall.excused+'</b><span>Excused</span></div></div>';
+  h+='<div class="tablewrap"><table><tr><th>Course</th><th>Days</th><th>Present</th><th>Late</th><th>Absent</th><th>%</th></tr>'+a.courses.map(function(x){return'<tr><td>'+esc(x.course)+'</td><td>'+x.days+'</td><td>'+x.present+'</td><td>'+x.late+'</td><td>'+x.absent+'</td><td>'+(x.percent===null?"-":x.percent+"%")+'</td></tr>';}).join("")+'</table></div>';
+  var bad=(a.recent||[]).filter(function(r){return r.status==="ABSENT"||r.status==="LATE";}).slice(0,6);
+  if(bad.length)h+='<p class="sub" style="margin-top:8px">Recent absences and lateness: '+bad.map(function(r){return esc(r.date)+' '+esc(r.course)+' ('+esc(r.status.toLowerCase())+')';}).join("; ")+'</p>';
+  return h;
+}
+function histHtml(c){
+  var h='<h2>Payment history</h2>';
+  if(!c.items.length)return h+'<p class="empty">No payments yet.</p>';
+  h+='<p class="sub">Total paid: <b>'+naira(c.totalPaid)+'</b></p><div class="tablewrap"><table><tr><th>Date</th><th>For</th><th>Amount</th><th>Status</th><th>Receipt</th></tr>'
+   +c.items.map(function(i){return'<tr><td>'+dt(i.date)+'</td><td>'+esc(i.type)+'<br><span class="sub">'+esc(i.title)+'</span></td><td>'+naira(i.amount)+'</td><td class="'+(i.status==="PAID"?"ok":i.status==="PENDING"?"":"bad")+'">'+esc(i.status)+'</td><td>'+(i.status==="PAID"?rcpt(i.reference):"")+'</td></tr>';}).join("")+'</table></div>';
+  return h;
+}
+async function loadExtras(){
+  try{
+    var r=await fetch("/api/parent/payment-history",{credentials:"include"});
+    var d=await r.json().catch(function(){return{};});
+    ((d.children)||(d.data&&d.data.children)||[]).forEach(function(c){var el=document.getElementById("hist-"+c.userId);if(el)el.innerHTML=histHtml(c);});
+  }catch(e){}
+  Array.prototype.forEach.call(document.querySelectorAll("[id^=att-]"),async function(el){
+    var uid=el.id.slice(4);
+    try{
+      var r=await fetch("/api/attendance/child/"+encodeURIComponent(uid),{credentials:"include"});
+      var d=await r.json().catch(function(){return{};});
+      el.innerHTML=attHtml(r.ok?d:null);
+    }catch(e){}
+  });
 }
 function examHtml(f){
   return (f.exams||[]).map(function(x){
@@ -111,6 +143,7 @@ async function loadAll(){
     var fr=await fetch("/api/parent/fees",{credentials:"include"});
     var fd=await fr.json().catch(function(){return{};});
     renderFees((fd.fees)||(fd.data&&fd.data.fees)||[]);
+    loadExtras();
   }catch(e){document.getElementById("root").innerHTML='<div class="card"><p class="bad">Unable to load. Please refresh.</p></div>';}
 }
 (async function(){
