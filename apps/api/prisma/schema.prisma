@@ -1500,3 +1500,34 @@ model ReportComment {
   @@unique([studentUserId, period])
   @@index([studentUserId])
 }
+
+
+// ============================================================
+// CLASS ATTENDANCE REGISTER (marked by the course teacher)
+// ============================================================
+
+model AttendanceRecord {
+  id String @id @default(cuid())
+
+  courseId String
+
+  studentId String
+
+  /* YYYY-MM-DD, Lagos calendar day */
+  date String
+
+  /* PRESENT, ABSENT, LATE or EXCUSED */
+  status String
+
+  note String?
+
+  markedById String
+
+  createdAt DateTime @default(now())
+
+  updatedAt DateTime @updatedAt
+
+  @@unique([courseId, studentId, date])
+  @@index([studentId])
+  @@index([courseId, date])
+}
