@@ -49,6 +49,7 @@ import reportMailRoutes from "./routes/report-mail.routes";
 import myPayRoutes from "./routes/my-pay.routes";
 import examImportRoutes from "./routes/exam-import.routes";
 import payrollRoutes from "./routes/payroll.routes";
+import attendanceRoutes from "./routes/attendance.routes";
 import { startScheduler } from "./services/scheduler.service";
 import { requireAuth as examRequireAuth } from "./middleware/auth";
 
@@ -221,6 +222,7 @@ app.use("/api/report-mail", reportMailRoutes);
 app.use("/api/my-pay", myPayRoutes);
 app.use("/api/exam-import", examImportRoutes);
 app.use("/api/payroll", payrollRoutes);
+app.use("/api/attendance", attendanceRoutes);
 
 /* Authentication */
 app.use(
