@@ -414,4 +414,68 @@ router.delete("/admin/:id", requireRole("ADMIN"), async (req, res) => {
   }
 });
 
+/* ---------- Parent: every payment made for each child, newest first ---------- */
+router.get("/payment-history", requireRole("PARENT"), async (req: any, res) => {
+  try {
+    const links = await prisma.parentLink.findMany({
+      where: { parentId: req.user.id },
+      select: {
+        student: {
+          select: {
+            id: true,
+            firstName: true,
+            lastName: true,
+            studentProfile: {
+              select: {
+                id: true,
+                admissionFee: { select: { amount: true, status: true, reference: true, paidAt: true, createdAt: true } },
+                termFees: { select: { period: true, amount: true, status: true, reference: true, paidAt: true, createdAt: true } },
+                examRegistrations: { select: { amount: true, status: true, reference: true, paidAt: true, createdAt: true, examSession: { select: { title: true, session: true } } } },
+                certificates: { select: { feeAmount: true, feeStatus: true, feeReference: true, feePaidAt: true, createdAt: true, course: { select: { title: true } } } },
+                payments: { select: { amount: true, status: true, reference: true, createdAt: true, course: { select: { title: true } } } }
+              }
+            }
+          }
+        }
+      }
+    });
+
+    const children = links.map((l) => {
+      const sp = l.student.studentProfile;
+      const items: { type: string; title: string; amount: number; status: string; reference: string; date: Date }[] = [];
+      if (sp) {
+        if (sp.admissionFee) {
+          const a = sp.admissionFee;
+          items.push({ type: "Admission fee", title: "Admission", amount: Number(a.amount), status: a.status, reference: a.reference, date: a.paidAt || a.createdAt });
+        }
+        sp.termFees.forEach((f) => {
+          items.push({ type: "Quarterly fee", title: f.period, amount: Number(f.amount), status: f.status, reference: f.reference, date: f.paidAt || f.createdAt });
+        });
+        sp.examRegistrations.forEach((x) => {
+          if (Number(x.amount) <= 0) return;
+          items.push({ type: "Exam fee", title: x.examSession.title + " (" + x.examSession.session + ")", amount: Number(x.amount), status: x.status, reference: x.reference, date: x.paidAt || x.createdAt });
+        });
+        sp.certificates.forEach((c) => {
+          if (c.feeAmount === null || Number(c.feeAmount) <= 0) return;
+          items.push({ type: "Certificate fee", title: c.course ? c.course.title : "Certificate", amount: Number(c.feeAmount), status: c.feeStatus, reference: c.feeReference || "", date: c.feePaidAt || c.createdAt });
+        });
+        sp.payments.forEach((p) => {
+          items.push({ type: "Course payment", title: p.course.title, amount: Number(p.amount), status: p.status, reference: p.reference || "", date: p.createdAt });
+        });
+      }
+      items.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+      return {
+        userId: l.student.id,
+        name: `${l.student.firstName} ${l.student.lastName}`.trim(),
+        totalPaid: items.filter((i) => i.status === "PAID").reduce((t, i) => t + i.amount, 0),
+        items
+      };
+    });
+    return success(res, { children });
+  } catch (error) {
+    console.error("parent payment-history error:", error);
+    return failure(res, "Unable to load the payment history.", 500);
+  }
+});
+
 export default router;
