@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en"><head>
+<script src="/theme.js"></script>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Messages | MAKNAZUL IRFAN</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}body{font-family:Arial,sans-serif;background:#f5f8f6;color:#17251e}
+header{background:#064e3b;color:#fff;padding:14px 5%;display:flex;justify-content:space-between;align-items:center;gap:10px}
+header h1{font-size:17px}
+header a{color:#fff;text-decoration:none;font-size:14px;border:1px solid #d4af37;padding:8px 12px;border-radius:6px}
+main{max-width:760px;margin:18px auto;padding:0 4%}
+.card{background:#fff;border-radius:12px;padding:18px;margin-bottom:16px;box-shadow:0 4px 18px rgba(0,0,0,.06)}
+h2{color:#064e3b;font-size:17px;margin-bottom:10px}
+.row{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:11px 0;border-top:1px solid #e4ece7;cursor:pointer}
+.row:first-of-type{border-top:0}
+.row small{color:#68756d;display:block;margin-top:3px}
+.badge{background:#a12626;color:#fff;border-radius:20px;font-size:11px;font-weight:bold;padding:3px 8px}
+.empty{color:#68756d;font-size:14px;padding:6px 0}
+select,textarea{width:100%;padding:11px;border:1px solid #ccd8d1;border-radius:7px;font-size:15px;font-family:inherit}
+textarea{min-height:80px;resize:vertical;margin-top:8px}
+button{background:#d4af37;border:0;border-radius:7px;padding:11px 18px;font-weight:bold;font-size:14px;cursor:pointer;margin-top:10px}
+button.green{background:#064e3b;color:#fff}button:disabled{opacity:.6}
+.thread{max-height:55vh;overflow-y:auto;padding:6px 0}
+.msg{max-width:82%;padding:9px 12px;border-radius:12px;margin:6px 0;font-size:14px;white-space:pre-wrap;word-wrap:break-word}
+.msg.in{background:#eef3f0}.msg.out{background:#e8f7ed;margin-left:auto}
+.msg time{display:block;font-size:11px;color:#68756d;margin-top:4px}
+.note{background:#eaf6ee;color:#176b3a;border-radius:8px;padding:10px 12px;margin-bottom:12px;font-size:14px}
+.err{background:#fdeaea;color:#a12626;border-radius:8px;padding:10px 12px;margin-bottom:12px;font-size:14px}
+</style></head><body>
+<header><h1>Messages</h1><a id="back" href="#">&larr; Back</a></header>
+<main>
+<div id="flash"></div>
+<div class="card" id="listCard">
+  <h2>Your conversations</h2>
+  <div id="convs"><p class="empty">Loading...</p></div>
+</div>
+<div class="card" id="newCard">
+  <h2>New message</h2>
+  <select id="toSel"><option value="">Loading contacts...</option></select>
+  <p class="empty" id="aboutLine"></p>
+  <textarea id="newBody" maxlength="2000" placeholder="Write your message"></textarea>
+  <button class="green" id="newSend">Send</button>
+</div>
+<div class="card" id="threadCard" style="display:none">
+  <h2 id="threadTitle"></h2>
+  <div class="thread" id="thread"></div>
+  <textarea id="replyBody" maxlength="2000" placeholder="Write a reply"></textarea>
+  <button class="green" id="replySend">Send reply</button>
+  <button id="closeThread" style="margin-left:6px">Close</button>
+</div>
+</main>
+<script>
+(function(){
+  function esc(s){return String(s==null?"":s).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c];});}
+  function flash(t,bad){document.getElementById("flash").innerHTML=t?'<div class="'+(bad?"err":"note")+'">'+esc(t)+'</div>':"";}
+  async function api(path,opt){
+    opt=opt||{};
+    var r=await fetch("/api/messages"+path,{credentials:"include",method:opt.method||"GET",headers:opt.body?{"Content-Type":"application/json"}:{},body:opt.body});
+    var d={};try{d=await r.json();}catch(e){}
+    if(r.status===401){location.href="login.html";throw new Error("Please log in.");}
+    if(!r.ok)throw new Error(d.message||"Request failed ("+r.status+")");
+    return d;
+  }
+  var contacts=[],current=null;
+  function when(d){try{return new Date(d).toLocaleString("en-GB",{timeZone:"Africa/Lagos",day:"2-digit",month:"short",hour:"2-digit",minute:"2-digit"});}catch(e){return "";}}
+  async function loadConvs(){
+    try{
+      var d=await api("/conversations");
+      var box=document.getElementById("convs");
+      box.innerHTML=d.conversations.length?d.conversations.map(function(c){
+        return '<div class="row" data-u="'+esc(c.userId)+'"><div><b>'+esc(c.name)+'</b> <small style="display:inline">('+esc(c.role.toLowerCase())+')</small><small>'+esc(c.preview)+'</small></div><div>'+(c.unread?'<span class="badge">'+c.unread+' new</span>':'')+'</div></div>';
+      }).join(""):'<p class="empty">No messages yet.</p>';
+      Array.prototype.forEach.call(box.querySelectorAll(".row"),function(r){r.addEventListener("click",function(){openThread(r.getAttribute("data-u"));});});
+    }catch(e){flash(e.message,true);}
+  }
+  async function loadContacts(){
+    try{
+      var d=await api("/contacts");
+      contacts=d.contacts;
+      var s=document.getElementById("toSel");
+      s.innerHTML='<option value="">'+(contacts.length?"Choose who to message":"No one to message yet")+'</option>'+contacts.map(function(c){return'<option value="'+esc(c.userId)+'">'+esc(c.name)+' ('+esc(c.role.toLowerCase())+')</option>';}).join("");
+    }catch(e){flash(e.message,true);}
+  }
+  document.getElementById("toSel").addEventListener("change",function(){
+    var c=contacts.filter(function(x){return x.userId===document.getElementById("toSel").value;})[0];
+    document.getElementById("aboutLine").textContent=c&&c.about.length?"About: "+c.about.join(", "):"";
+  });
+  async function openThread(uid){
+    try{
+      var d=await api("/with/"+encodeURIComponent(uid));
+      current=uid;
+      document.getElementById("threadTitle").textContent=d.with.name;
+      document.getElementById("thread").innerHTML=d.messages.map(function(m){return'<div class="msg '+(m.mine?"out":"in")+'">'+esc(m.body)+'<time>'+when(m.at)+'</time></div>';}).join("")||'<p class="empty">No messages yet.</p>';
+      document.getElementById("threadCard").style.display="";
+      var t=document.getElementById("thread");t.scrollTop=t.scrollHeight;
+      document.getElementById("threadCard").scrollIntoView();
+      loadConvs();
+    }catch(e){flash(e.message,true);}
+  }
+  async function send(to,ta,btn,after){
+    var body=ta.value.trim();
+    if(!to){flash("Choose who to message.",true);return;}
+    if(!body){flash("Write your message first.",true);return;}
+    btn.disabled=true;flash("");
+    try{
+      await api("/send",{method:"POST",body:JSON.stringify({toUserId:to,body:body})});
+      ta.value="";flash("Message sent.");after();
+    }catch(e){flash(e.message,true);}
+    btn.disabled=false;
+  }
+  document.getElementById("newSend").addEventListener("click",function(){
+    var to=document.getElementById("toSel").value;
+    send(to,document.getElementById("newBody"),this,function(){openThread(to);});
+  });
+  document.getElementById("replySend").addEventListener("click",function(){
+    send(current,document.getElementById("replyBody"),this,function(){openThread(current);});
+  });
+  document.getElementById("closeThread").addEventListener("click",function(){document.getElementById("threadCard").style.display="none";current=null;});
+  fetch("/api/auth/me",{credentials:"include"}).then(function(r){return r.json();}).then(function(d){
+    var u=d.user||(d.data&&d.data.user)||{};
+    document.getElementById("back").href=u.role==="PARENT"?"parent.html":"teacher.html";
+  }).catch(function(){document.getElementById("back").href="parent.html";});
+  loadContacts();loadConvs();
+  var q=new URLSearchParams(location.search).get("u");if(q)openThread(q);
+})();
+</script></body></html>

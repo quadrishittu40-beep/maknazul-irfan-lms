@@ -537,6 +537,22 @@
         Loading attendance...
       </div>
 
+      <h2 class="section-title">
+        My Homework
+      </h2>
+
+      <div id="homeworkBox" class="loading">
+        Loading homework...
+      </div>
+
+      <h2 class="section-title">
+        My Quran Memorisation
+      </h2>
+
+      <div id="quranBox" class="loading">
+        Loading...
+      </div>
+
     </section>
 
 
@@ -2061,6 +2077,91 @@ document.addEventListener(
      +a.courses.map(function(x){return'<tr><td style="padding:6px;border-top:1px solid #e3ebe6">'+e(x.course)+'</td><td style="padding:6px;border-top:1px solid #e3ebe6">'+x.days+'</td><td style="padding:6px;border-top:1px solid #e3ebe6">'+x.present+'</td><td style="padding:6px;border-top:1px solid #e3ebe6">'+x.late+'</td><td style="padding:6px;border-top:1px solid #e3ebe6">'+x.absent+'</td><td style="padding:6px;border-top:1px solid #e3ebe6">'+(x.percent===null?"-":x.percent+"%")+'</td></tr>';}).join("")+'</table></div>';
     box.innerHTML=h;
   }catch(x){box.className="";box.innerHTML='<p style="color:#68756d">Attendance is not available right now.</p>';}
+})();
+</script>
+<script>
+(function(){
+  var box=document.getElementById("homeworkBox");
+  if(!box)return;
+  function e(s){return String(s==null?"":s).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c];});}
+  function dd(d){try{return new Date(d).toLocaleDateString("en-GB",{timeZone:"Africa/Lagos"});}catch(x){return "";}}
+  async function load(){
+    try{
+      var r=await fetch("/api/assignments/my",{credentials:"include"});
+      var d=await r.json();
+      if(!r.ok||!d.assignments)throw new Error("x");
+      box.className="";
+      if(!d.assignments.length){box.innerHTML='<p style="color:#68756d">No homework has been set.</p>';return;}
+      box.innerHTML="";
+      d.assignments.forEach(function(a){
+        var s=a.submission,overdue=new Date()>new Date(a.dueAt);
+        var w=document.createElement("div");
+        w.style.cssText="background:#fff;border-radius:10px;padding:14px;margin-bottom:10px;box-shadow:0 2px 10px rgba(0,0,0,.06)";
+        var h="<b>"+e(a.title)+"</b><div style='font-size:13px;color:#68756d;margin:3px 0'>"+e(a.course)+" &middot; Due "+dd(a.dueAt)+" &middot; "+a.maxScore+" marks</div>";
+        if(a.instructions)h+="<div style='font-size:14px;margin:6px 0;white-space:pre-wrap'>"+e(a.instructions)+"</div>";
+        if(s){
+          h+="<div style='font-size:14px;color:#176b3a;font-weight:bold'>Submitted "+dd(s.submittedAt)+(s.late?" (late)":"")+(s.fileName?" &middot; "+e(s.fileName):"")+"</div>";
+          if(s.marked)h+="<div style='font-size:15px;margin-top:4px'><b>Score: "+s.score+"/"+a.maxScore+"</b>"+(s.feedback?" &middot; "+e(s.feedback):"")+"</div>";
+        }else if(overdue){h+="<div style='font-size:14px;color:#a12626;font-weight:bold'>Past the due date</div>";}
+        w.innerHTML=h;
+        if(!(s&&s.marked)){
+          var ta=document.createElement("textarea");ta.placeholder="Type your answer here";ta.value=s&&s.text?s.text:"";
+          ta.style.cssText="width:100%;min-height:70px;margin-top:8px;padding:9px;border:1px solid #ccd8d1;border-radius:7px;font-family:inherit";
+          var b1=document.createElement("button");b1.textContent=s?"Resubmit answer":"Submit answer";
+          b1.style.cssText="background:#064e3b;color:#fff;border:0;border-radius:7px;padding:9px 14px;font-weight:bold;margin:6px 6px 0 0;cursor:pointer";
+          var f=document.createElement("input");f.type="file";f.style.cssText="display:block;margin-top:8px;font-size:13px";
+          var b2=document.createElement("button");b2.textContent="Upload file";
+          b2.style.cssText="background:#d4af37;border:0;border-radius:7px;padding:9px 14px;font-weight:bold;margin-top:6px;cursor:pointer";
+          var m=document.createElement("div");m.style.cssText="font-size:13px;margin-top:6px";
+          b1.addEventListener("click",async function(){
+            if(!ta.value.trim()){m.style.color="#a12626";m.textContent="Write your answer first.";return;}
+            b1.disabled=true;
+            try{
+              var rr=await fetch("/api/assignments/"+encodeURIComponent(a.id)+"/submit",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:ta.value})});
+              var dd2=await rr.json().catch(function(){return{};});
+              if(!rr.ok)throw new Error(dd2.message||"Unable to submit.");
+              load();
+            }catch(x){m.style.color="#a12626";m.textContent=x.message;b1.disabled=false;}
+          });
+          b2.addEventListener("click",async function(){
+            var fl=f.files&&f.files[0];
+            if(!fl){m.style.color="#a12626";m.textContent="Choose a file first.";return;}
+            if(fl.size>5*1024*1024){m.style.color="#a12626";m.textContent="The file is over 5 MB.";return;}
+            b2.disabled=true;b2.textContent="Uploading...";
+            try{
+              var rr=await fetch("/api/assignments/"+encodeURIComponent(a.id)+"/upload?name="+encodeURIComponent(fl.name),{method:"POST",credentials:"include",headers:{"Content-Type":fl.type||"application/octet-stream"},body:fl});
+              var dd2=await rr.json().catch(function(){return{};});
+              if(!rr.ok)throw new Error(dd2.message||"Unable to upload.");
+              load();
+            }catch(x){m.style.color="#a12626";m.textContent=x.message;b2.disabled=false;b2.textContent="Upload file";}
+          });
+          w.appendChild(ta);w.appendChild(b1);w.appendChild(f);w.appendChild(b2);w.appendChild(m);
+        }
+        box.appendChild(w);
+      });
+    }catch(x){box.className="";box.innerHTML='<p style="color:#68756d">Homework is not available right now.</p>';}
+  }
+  load();
+})();
+</script>
+<script>
+(async function(){
+  var box=document.getElementById("quranBox");
+  if(!box)return;
+  function e(s){return String(s==null?"":s).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c];});}
+  try{
+    var r=await fetch("/api/quran/my",{credentials:"include"});
+    var d=await r.json();
+    if(!r.ok||d.totalAyahs===undefined)throw new Error("x");
+    box.className="";
+    if(!d.logs.length){box.innerHTML='<p style="color:#68756d">Your teacher has not logged any memorisation yet.</p>';return;}
+    var h='<div style="height:14px;background:#e3ebe6;border-radius:8px;overflow:hidden;margin:6px 0"><i style="display:block;height:100%;width:'+Math.max(d.percent,d.memorisedAyahs?1:0)+'%;background:#064e3b"></i></div>'
+      +'<p style="margin-bottom:8px"><b>'+d.percent+'%</b> of the Quran &middot; '+d.memorisedAyahs+' ayahs memorised &middot; '+d.completeSurahs+' complete surah(s) &middot; '+d.revisionSessions+' revision entries</p>';
+    if(d.surahs.length)h+='<p style="font-size:13px;color:#4b5b52;margin-bottom:8px">'+d.surahs.map(function(s){return e(s.name)+(s.complete?" (complete)":" "+s.memorised+"/"+s.ayahs);}).join(" &middot; ")+'</p>';
+    h+='<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:14px"><tr><th style="text-align:left;padding:6px">Date</th><th style="text-align:left;padding:6px">Type</th><th style="text-align:left;padding:6px">Surah</th><th style="text-align:left;padding:6px">Ayahs</th></tr>'
+      +d.logs.slice(0,10).map(function(l){return'<tr><td style="padding:6px;border-top:1px solid #e3ebe6">'+e(l.date)+'</td><td style="padding:6px;border-top:1px solid #e3ebe6">'+(l.kind==="MEMORISED"?"Memorised":"Revised")+'</td><td style="padding:6px;border-top:1px solid #e3ebe6">'+e(l.surahName)+'</td><td style="padding:6px;border-top:1px solid #e3ebe6">'+l.fromAyah+'-'+l.toAyah+'</td></tr>';}).join("")+'</table></div>';
+    box.innerHTML=h;
+  }catch(x){box.className="";box.innerHTML='<p style="color:#68756d">Not available right now.</p>';}
 })();
 </script>
 </body>

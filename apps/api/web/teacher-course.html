@@ -155,6 +155,22 @@
     <div id="attSummary"><p class="empty">Loading...</p></div>
   </div>
 
+  <div class="card">
+    <h2>Homework</h2>
+    <div id="hwList"><p class="empty">Loading...</p></div>
+    <h2 style="margin-top:22px;font-size:16px">Set new homework</h2>
+    <label for="hwTitle">Title</label>
+    <input id="hwTitle" placeholder="e.g. Memorise Surah An-Naba 1-10">
+    <label for="hwInstr">Instructions</label>
+    <textarea id="hwInstr" style="min-height:70px"></textarea>
+    <div class="row2">
+      <div><label for="hwDue">Due date</label><input type="date" id="hwDue"></div>
+      <div><label for="hwMax">Marks</label><input type="number" id="hwMax" value="10" min="1" max="100"></div>
+    </div>
+    <button class="green" id="hwAdd">Set homework</button>
+    <p class="empty" style="margin-top:8px">Marks you enter are added to the course test scores on the report card.</p>
+  </div>
+
 </main>
 
 <script>
@@ -774,6 +790,82 @@
     btn.disabled = false;
   });
   if (courseId) { loadRegister(); loadAttSummary(); }
+
+  /* ---------- Homework ---------- */
+  async function loadHomework() {
+    var box = document.getElementById("hwList");
+    try {
+      var d = await api("/assignments/course/" + encodeURIComponent(courseId));
+      if (!d.assignments.length) { box.innerHTML = '<p class="empty">No homework set yet.</p>'; return; }
+      box.innerHTML = "";
+      d.assignments.forEach(function (a) {
+        var row = document.createElement("div");
+        row.style.cssText = "border-top:1px solid #e4ece7;padding:10px 0";
+        var due = new Date(a.dueAt).toLocaleDateString("en-GB", { timeZone: "Africa/Lagos" });
+        row.innerHTML = "<b>" + escA(a.title) + "</b> <small style='color:#68756d'>Due " + due + " &middot; " + a.maxScore + " marks &middot; " + a.submitted + "/" + d.enrolled + " submitted</small>";
+        var open = document.createElement("button"); open.className = "small"; open.textContent = "Submissions & marking";
+        var del = document.createElement("button"); del.className = "small"; del.textContent = "Delete";
+        var area = document.createElement("div"); area.style.marginTop = "8px";
+        open.addEventListener("click", function () { if (area.innerHTML) { area.innerHTML = ""; return; } showSubs(a, area); });
+        del.addEventListener("click", async function () {
+          if (!confirm("Delete this homework, all submissions and the marks given for it?")) return;
+          try { await api("/assignments/" + encodeURIComponent(a.id), { method: "DELETE" }); note("Homework deleted.", true); loadHomework(); } catch (e) { note(e.message, false); }
+        });
+        row.appendChild(open); row.appendChild(del); row.appendChild(area);
+        box.appendChild(row);
+      });
+    } catch (e) { box.innerHTML = '<p class="empty">' + escA(e.message) + "</p>"; }
+  }
+  async function showSubs(a, area) {
+    area.innerHTML = '<p class="empty">Loading...</p>';
+    try {
+      var d = await api("/assignments/" + encodeURIComponent(a.id) + "/submissions");
+      area.innerHTML = "";
+      d.rows.forEach(function (r) {
+        var w = document.createElement("div");
+        w.style.cssText = "background:#f5f8f6;border-radius:8px;padding:10px;margin-top:8px;font-size:14px";
+        if (!r.submissionId) { w.innerHTML = "<b>" + escA(r.name) + "</b> <span style='color:#a12626'>- not submitted</span>"; area.appendChild(w); return; }
+        var h = "<b>" + escA(r.name) + "</b>" + (r.late ? " <span style='color:#a12626'>(late)</span>" : "") + " <small style='color:#68756d'>" + new Date(r.submittedAt).toLocaleString("en-GB", { timeZone: "Africa/Lagos" }) + "</small>";
+        if (r.text) h += "<div style='margin-top:6px;white-space:pre-wrap'>" + escA(r.text) + "</div>";
+        if (r.fileName) h += "<div style='margin-top:6px'><a href='/api/assignments/submission/" + encodeURIComponent(r.submissionId) + "/file' target='_blank' style='color:#064e3b;font-weight:bold'>Download " + escA(r.fileName) + "</a></div>";
+        h += "<div style='margin-top:8px;display:flex;gap:6px;flex-wrap:wrap'><input type='number' step='0.5' min='0' max='" + a.maxScore + "' placeholder='Score /" + a.maxScore + "' value='" + (r.score === null ? "" : r.score) + "' style='width:110px;padding:8px'><input placeholder='Comment' value='" + escA(r.feedback) + "' style='flex:1;min-width:120px;padding:8px'></div>";
+        w.innerHTML = h;
+        var sb = document.createElement("button"); sb.className = "small"; sb.textContent = r.score === null ? "Save mark" : "Update mark";
+        sb.addEventListener("click", async function () {
+          var ins = w.querySelectorAll("input");
+          var sc = parseFloat(ins[0].value);
+          if (isNaN(sc)) { note("Enter a score.", false); return; }
+          sb.disabled = true;
+          try {
+            await api("/assignments/submission/" + encodeURIComponent(r.submissionId) + "/mark", { method: "POST", body: JSON.stringify({ score: sc, feedback: ins[1].value }) });
+            note("Mark saved for " + r.name + ".", true);
+          } catch (e) { note(e.message, false); }
+          sb.disabled = false;
+        });
+        w.appendChild(sb);
+        area.appendChild(w);
+      });
+      if (!area.children.length) area.innerHTML = '<p class="empty">No students are enrolled.</p>';
+    } catch (e) { area.innerHTML = '<p class="empty">' + escA(e.message) + "</p>"; }
+  }
+  document.getElementById("hwAdd").addEventListener("click", async function () {
+    var btn = this;
+    var title = document.getElementById("hwTitle").value.trim();
+    var due = document.getElementById("hwDue").value;
+    if (title.length < 2 || !due) { note("Enter a title and a due date.", false); return; }
+    btn.disabled = true;
+    try {
+      await api("/assignments/course/" + encodeURIComponent(courseId), {
+        method: "POST",
+        body: JSON.stringify({ title: title, instructions: document.getElementById("hwInstr").value, dueAt: due + "T23:59:00+01:00", maxScore: parseInt(document.getElementById("hwMax").value, 10) || 10 })
+      });
+      note("Homework set. Students have been notified.", true);
+      document.getElementById("hwTitle").value = ""; document.getElementById("hwInstr").value = "";
+      loadHomework();
+    } catch (e) { note(e.message, false); }
+    btn.disabled = false;
+  });
+  if (courseId) loadHomework();
 
   if (!courseId) {
     note("No course selected. Go back to the teacher portal.", false);

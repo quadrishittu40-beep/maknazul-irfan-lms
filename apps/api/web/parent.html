@@ -26,7 +26,7 @@ a.btn{display:inline-block;background:#d4af37;color:#1a1a1a;text-decoration:none
 .note{background:#eaf6ee;color:#176b3a;border-radius:8px;padding:10px 12px;margin-bottom:14px;font-size:14px}
 .err{background:#fdeaea;color:#a12626;border-radius:8px;padding:10px 12px;margin-bottom:14px;font-size:14px}
 </style></head><body>
-<header><b>MAKNAZUL IRFAN &middot; Parent Portal</b><button onclick="logout()">Logout</button></header>
+<header><b>MAKNAZUL IRFAN &middot; Parent Portal</b><span><a href="messages.html" style="color:#fff;text-decoration:none;font-weight:bold;border:1px solid #d4af37;padding:7px 12px;border-radius:6px;margin-right:8px;font-size:14px">Messages <span id="msgBadge"></span></a><button onclick="logout()">Logout</button></span></header>
 <main><div id="msg"></div><div id="root"><div class="card"><p class="empty">Loading...</p></div></div></main>
 <script>
 function esc(s){return String(s==null?"":s).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c];});}
@@ -54,7 +54,7 @@ function render(children){
     h+=c.recentResults.length?'<div class="tablewrap"><table><tr><th>Test</th><th>Course</th><th>Score</th><th>Result</th><th>Date</th></tr>'+c.recentResults.map(function(r){return'<tr><td>'+esc(r.test)+'</td><td>'+esc(r.course)+'</td><td>'+r.percentage+'%</td><td class="'+(r.passed?"ok":"bad")+'">'+(r.passed?"Passed":"Failed")+'</td><td>'+dt(r.date)+'</td></tr>';}).join("")+'</table></div>':'<p class="empty">No results yet.</p>';
     h+='<h2>Course payments</h2>';
     h+=c.payments.length?'<div class="tablewrap"><table><tr><th>Course</th><th>Amount</th><th>Status</th><th>Date</th><th>Receipt</th></tr>'+c.payments.map(function(p){return'<tr><td>'+esc(p.course)+'</td><td>'+naira(p.amount)+'</td><td class="'+(p.status==="PAID"?"ok":"")+'">'+esc(p.status)+'</td><td>'+dt(p.date)+'</td><td>'+(p.status==="PAID"?rcpt(p.reference):"")+'</td></tr>';}).join("")+'</table></div>':'<p class="empty">No payments yet.</p>';
-    h+='<div id="att-'+esc(c.userId)+'"></div><div id="hist-'+esc(c.userId)+'"></div>';
+    h+='<div id="att-'+esc(c.userId)+'"></div><div id="qur-'+esc(c.userId)+'"></div><div id="hist-'+esc(c.userId)+'"></div>';
     return h+'</div>';
   }).join("");
 }
@@ -74,7 +74,22 @@ function histHtml(c){
    +c.items.map(function(i){return'<tr><td>'+dt(i.date)+'</td><td>'+esc(i.type)+'<br><span class="sub">'+esc(i.title)+'</span></td><td>'+naira(i.amount)+'</td><td class="'+(i.status==="PAID"?"ok":i.status==="PENDING"?"":"bad")+'">'+esc(i.status)+'</td><td>'+(i.status==="PAID"?rcpt(i.reference):"")+'</td></tr>';}).join("")+'</table></div>';
   return h;
 }
+function quranHtml(d){
+  var h='<h2>Quran memorisation</h2>';
+  if(!d||!d.logs||!d.logs.length)return h+'<p class="empty">No memorisation has been logged yet.</p>';
+  h+='<div style="height:14px;background:#e3ebe6;border-radius:8px;overflow:hidden;margin:6px 0"><i style="display:block;height:100%;width:'+Math.max(d.percent,d.memorisedAyahs?1:0)+'%;background:#064e3b"></i></div><p class="sub"><b>'+d.percent+'%</b> of the Quran &middot; '+d.memorisedAyahs+' ayahs memorised &middot; '+d.completeSurahs+' complete surah(s) &middot; '+d.revisionSessions+' revision entries</p>';
+  h+='<div class="tablewrap"><table><tr><th>Date</th><th>Type</th><th>Surah</th><th>Ayahs</th></tr>'+d.logs.slice(0,6).map(function(l){return'<tr><td>'+esc(l.date)+'</td><td>'+(l.kind==="MEMORISED"?"Memorised":"Revised")+'</td><td>'+esc(l.surahName)+'</td><td>'+l.fromAyah+'-'+l.toAyah+'</td></tr>';}).join("")+'</table></div>';
+  return h;
+}
 async function loadExtras(){
+  Array.prototype.forEach.call(document.querySelectorAll("[id^=qur-]"),async function(el){
+    var uid=el.id.slice(4);
+    try{
+      var r=await fetch("/api/quran/student/"+encodeURIComponent(uid),{credentials:"include"});
+      var d=await r.json().catch(function(){return{};});
+      el.innerHTML=quranHtml(r.ok?d:null);
+    }catch(e){}
+  });
   try{
     var r=await fetch("/api/parent/payment-history",{credentials:"include"});
     var d=await r.json().catch(function(){return{};});
@@ -144,6 +159,7 @@ async function loadAll(){
     var fd=await fr.json().catch(function(){return{};});
     renderFees((fd.fees)||(fd.data&&fd.data.fees)||[]);
     loadExtras();
+    try{var ur=await fetch("/api/messages/unread",{credentials:"include"});var ud=await ur.json();if(ud.unread)document.getElementById("msgBadge").textContent="("+ud.unread+" new)";}catch(e){}
   }catch(e){document.getElementById("root").innerHTML='<div class="card"><p class="bad">Unable to load. Please refresh.</p></div>';}
 }
 (async function(){

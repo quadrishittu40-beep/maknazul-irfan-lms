@@ -796,6 +796,21 @@
       </div>
 
 
+      <div class="card" id="overviewCard">
+
+        <h3>
+          Overview
+        </h3>
+
+        <div id="overviewBody" class="loading">
+          Loading overview...
+        </div>
+
+        <p style="margin-top:10px"><a href="quran.html" style="color:#064e3b;font-weight:bold">Open Quran memorisation tracker</a> &middot; <a href="messages.html" style="color:#064e3b;font-weight:bold">Messages</a></p>
+
+      </div>
+
+
       <div class="card">
 
         <h3>
@@ -5384,5 +5399,40 @@
 
 </script>
 
+<script>
+(async function(){
+  var box=document.getElementById("overviewBody");
+  if(!box)return;
+  function e(s){return String(s==null?"":s).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c];});}
+  function n(v){return "\u20A6"+Number(v||0).toLocaleString("en-NG");}
+  function dd(d){try{return new Date(d).toLocaleDateString("en-GB",{timeZone:"Africa/Lagos"});}catch(x){return "";}}
+  var tiles="display:flex;flex-wrap:wrap;gap:10px;margin:10px 0";
+  var tile="flex:1;min-width:130px;background:#f3f7f5;border-radius:8px;padding:12px;text-align:center";
+  function t(v,l){return '<div style="'+tile+'"><b style="display:block;font-size:20px;color:#064e3b">'+v+'</b><span style="font-size:12px;color:#68756d">'+l+'</span></div>';}
+  var th='text-align:left;padding:6px;border-bottom:1px solid #e3ebe6;color:#064e3b';
+  var td='padding:6px;border-bottom:1px solid #e3ebe6';
+  try{
+    var r=await fetch("/api/dashboard/summary",{credentials:"include"});
+    var d=await r.json();
+    if(!r.ok||!d.income)throw new Error(d.message||"x");
+    box.className="";
+    var diff=d.income.lastMonth?Math.round((d.income.month-d.income.lastMonth)/d.income.lastMonth*100):null;
+    var h='<h4 style="margin:6px 0;color:#064e3b">Income</h4><div style="'+tiles+'">'
+      +t(n(d.income.month),"This month"+(diff===null?"":" ("+(diff>=0?"+":"")+diff+"% vs last month)"))
+      +t(n(d.income.today),"Today")+t(n(d.income.lastMonth),"Last month")+'</div>';
+    h+='<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:14px"><tr><th style="'+th+'">This month</th><th style="'+th+'">Payments</th><th style="'+th+'">Amount</th></tr>'
+      +d.income.parts.map(function(p){return'<tr><td style="'+td+'">'+e(p.label)+'</td><td style="'+td+'">'+p.count+'</td><td style="'+td+'">'+n(p.amount)+'</td></tr>';}).join("")+'</table></div>';
+    h+='<h4 style="margin:16px 0 6px;color:#064e3b">Students</h4><div style="'+tiles+'">'
+      +t(d.students.enrolled,"Active students")+t(d.students.activeLast7Days,"Active in last 7 days")
+      +t(d.students.newThisMonth,"New this month")+t(d.students.newThisWeek,"New this week")
+      +t(d.students.pending,"Awaiting approval")+t(d.students.suspended,"Suspended")+'</div>';
+    if(d.students.recent.length)h+='<p style="font-size:13px;color:#4b5b52">Newest: '+d.students.recent.map(function(s){return e(s.name)+" ("+dd(s.date)+", "+e(s.status.toLowerCase())+")";}).join("; ")+'</p>';
+    h+='<h4 style="margin:16px 0 6px;color:#064e3b">Who owes ('+e(d.period)+')</h4><div style="'+tiles+'">'+t(d.owing.count,"Students owing")+t(n(d.owing.total),"Total outstanding")+'</div>';
+    h+=d.owing.list.length?'<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:14px"><tr><th style="'+th+'">Student</th><th style="'+th+'">Level</th><th style="'+th+'">Quarterly</th><th style="'+th+'">Exam</th><th style="'+th+'">Total</th></tr>'
+      +d.owing.list.map(function(o){return'<tr><td style="'+td+'">'+e(o.name)+'</td><td style="'+td+'">'+e(o.level)+'</td><td style="'+td+'">'+(o.quarter?n(o.quarter):"-")+'</td><td style="'+td+'">'+(o.exam?n(o.exam):"-")+'</td><td style="'+td+'"><b>'+n(o.total)+'</b></td></tr>';}).join("")+'</table></div>'+(d.owing.count>d.owing.list.length?'<p style="font-size:13px;color:#68756d;margin-top:6px">Showing the '+d.owing.list.length+' largest of '+d.owing.count+'. The bursar portal has the full list and the reminder button.</p>':""):'<p style="color:#176b3a;font-weight:bold">Nobody owes anything right now.</p>';
+    box.innerHTML=h;
+  }catch(x){box.className="";box.innerHTML='<p style="color:#a12626">Unable to load the overview.</p>';}
+})();
+</script>
 </body>
 </html>
