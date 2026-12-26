@@ -3,6 +3,7 @@ import { sendReminders } from "./feereminder.service";
 import { sendBirthdayEmails, lagosToday } from "./birthday.service";
 import { sendCalendarWishes, sendMilestoneWishes, sendIslamicWishes } from "./occasion.service";
 import { sendBursarWeekly } from "./bursar.service";
+import { sendLiveClassReminders } from "./liveclass.service";
 
 let running = false;
 
@@ -33,6 +34,9 @@ export async function runDailyJobs(): Promise<Record<string, unknown>> {
 
     // weekly finance report to the bursar (Mondays from 8 am Lagos)
     out.bursar = await sendBursarWeekly();
+
+    // live class reminders: anything starting within the next hour (each class once)
+    out.liveReminders = await sendLiveClassReminders();
 
     // graduation / level-completion wishes (cheap scan, safe to run every time)
     const ms = await sendMilestoneWishes();
