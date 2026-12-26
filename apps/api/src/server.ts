@@ -54,6 +54,7 @@ import assignmentRoutes from "./routes/assignment.routes";
 import messageRoutes from "./routes/message.routes";
 import quranRoutes from "./routes/quran.routes";
 import dashboardRoutes from "./routes/dashboard.routes";
+import liveNextRoutes from "./routes/live-next.routes";
 import { startScheduler } from "./services/scheduler.service";
 import { requireAuth as examRequireAuth } from "./middleware/auth";
 
@@ -199,6 +200,7 @@ app.use(
   [
     "/api/lectures",
     "/api/live-classes",
+    "/api/live-next",
     "/api/exams",
     "/api/exam-reg",
     "/api/progress",
@@ -231,6 +233,7 @@ app.use("/api/assignments", assignmentRoutes);
 app.use("/api/messages", messageRoutes);
 app.use("/api/quran", quranRoutes);
 app.use("/api/dashboard", dashboardRoutes);
+app.use("/api/live-next", liveNextRoutes);
 
 /* Authentication */
 app.use(
