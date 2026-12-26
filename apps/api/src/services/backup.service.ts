@@ -64,6 +64,12 @@ export async function lastRun(key: string): Promise<{ at: Date; detail: string |
   return t ? { at: t.lastRunAt, detail: t.detail } : null;
 }
 
+/* The bursar gets the daily report (activity, payments, counts) but not the full database copy. */
+async function bursarRecipients(): Promise<string[]> {
+  const b = await prisma.user.findMany({ where: { role: "BURSAR", isActive: true }, select: { email: true } });
+  return Array.from(new Set(b.map((x) => x.email.toLowerCase()).filter((e) => !/noemail|\.local$/i.test(e))));
+}
+
 async function backupRecipients(): Promise<string[]> {
   const admins = await prisma.user.findMany({ where: { role: "ADMIN", isActive: true }, select: { email: true } });
   const list = admins.map((a) => a.email);
@@ -228,6 +234,24 @@ export async function emailBackup(): Promise<{ ok: boolean; message: string; sen
         : "The backup is too large to attach. Please log in as admin and download it from Profile > Data backup.\n") +
       `\nMAKNAZUL IRFAN ACADEMY`;
     let sent = 0;
+    /* bursar copy: same report, without the restorable database inside */
+    const adminSet = new Set(to);
+    const bursarTo = (await bursarRecipients()).filter((e) => !adminSet.has(e));
+    if (bursarTo.length) {
+      try {
+        const bursarPdf = await buildReportPdf({ activity, counts: b.counts, total, createdAt: b.createdAt, filename: b.filename, data: null });
+        const bursarBody =
+          `Assalamu alaikum,\n\nThe daily report of MAKNAZUL IRFAN ACADEMY (${b.createdAt.toUTCString()}) is attached as a PDF.\n\n${activity}\n\nMAKNAZUL IRFAN ACADEMY`;
+        for (const addr of bursarTo) {
+          const ok = await sendMail(addr, `Daily report ${day} - MAKNAZUL IRFAN ACADEMY`, bursarBody, [
+            { filename: `maknazul-daily-report-${day}.pdf`, content: bursarPdf }
+          ]);
+          if (ok) sent++;
+        }
+      } catch (e) {
+        console.error("bursar daily report failed:", e);
+      }
+    }
     for (const addr of to) {
       const ok = await sendMail(addr, `Database backup ${day} - MAKNAZUL IRFAN ACADEMY`, body, [
         { filename: `maknazul-daily-report-${day}.pdf`, content: pdf }
