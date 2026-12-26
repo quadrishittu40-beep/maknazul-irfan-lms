@@ -50,6 +50,10 @@ import myPayRoutes from "./routes/my-pay.routes";
 import examImportRoutes from "./routes/exam-import.routes";
 import payrollRoutes from "./routes/payroll.routes";
 import attendanceRoutes from "./routes/attendance.routes";
+import assignmentRoutes from "./routes/assignment.routes";
+import messageRoutes from "./routes/message.routes";
+import quranRoutes from "./routes/quran.routes";
+import dashboardRoutes from "./routes/dashboard.routes";
 import { startScheduler } from "./services/scheduler.service";
 import { requireAuth as examRequireAuth } from "./middleware/auth";
 
@@ -223,6 +227,10 @@ app.use("/api/my-pay", myPayRoutes);
 app.use("/api/exam-import", examImportRoutes);
 app.use("/api/payroll", payrollRoutes);
 app.use("/api/attendance", attendanceRoutes);
+app.use("/api/assignments", assignmentRoutes);
+app.use("/api/messages", messageRoutes);
+app.use("/api/quran", quranRoutes);
+app.use("/api/dashboard", dashboardRoutes);
 
 /* Authentication */
 app.use(
