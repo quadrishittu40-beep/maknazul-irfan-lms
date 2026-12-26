@@ -519,6 +519,8 @@
       </div>
 
 
+      <div id="nextClassBox"></div>
+
       <h2 class="section-title">
         Continue Learning
       </h2>
@@ -2162,6 +2164,45 @@ document.addEventListener(
       +d.logs.slice(0,10).map(function(l){return'<tr><td style="padding:6px;border-top:1px solid #e3ebe6">'+e(l.date)+'</td><td style="padding:6px;border-top:1px solid #e3ebe6">'+(l.kind==="MEMORISED"?"Memorised":"Revised")+'</td><td style="padding:6px;border-top:1px solid #e3ebe6">'+e(l.surahName)+'</td><td style="padding:6px;border-top:1px solid #e3ebe6">'+l.fromAyah+'-'+l.toAyah+'</td></tr>';}).join("")+'</table></div>';
     box.innerHTML=h;
   }catch(x){box.className="";box.innerHTML='<p style="color:#68756d">Not available right now.</p>';}
+})();
+</script>
+<script>
+(async function(){
+  var box=document.getElementById("nextClassBox");
+  if(!box)return;
+  function e(s){return String(s==null?"":s).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c];});}
+  function fmt(d){return new Date(d).toLocaleString("en-GB",{timeZone:"Africa/Lagos",weekday:"short",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"});}
+  function until(ms){
+    if(ms<=0)return "Happening now";
+    var m=Math.round(ms/60000);
+    if(m<60)return "Starts in "+m+" min";
+    var h=Math.floor(m/60);
+    if(h<24)return "Starts in "+h+" h "+(m%60)+" min";
+    var dd=Math.floor(h/24);
+    return "Starts in "+dd+" day"+(dd>1?"s":"");
+  }
+  var card="background:linear-gradient(135deg,#064e3b,#0b6b52);color:#fff;border-radius:12px;padding:16px;margin:0 0 18px";
+  try{
+    var r=await fetch("/api/live-next/next",{credentials:"include"});
+    var d=await r.json();
+    if(!r.ok||d.next===undefined)throw new Error("x");
+    var n=d.next;
+    if(!n){box.innerHTML="";return;}
+    var skew=Date.now()-new Date(d.now).getTime();
+    function paint(){
+      var ms=new Date(n.start).getTime()-(Date.now()-skew);
+      var h='<div style="'+card+'"><div style="font-size:12px;opacity:.85;text-transform:uppercase;letter-spacing:.5px">Next live class</div>'
+        +'<div style="font-size:19px;font-weight:bold;margin:4px 0">'+e(n.title)+'</div>'
+        +'<div style="font-size:14px;opacity:.95">'+e(n.course)+' &middot; '+e(n.teacher)+'</div>'
+        +'<div style="font-size:14px;margin-top:4px">'+fmt(n.start)+' &middot; <b>'+until(ms)+'</b></div>'
+        +'<a href="'+e(n.meetingUrl)+'" target="_blank" rel="noopener" style="display:inline-block;margin-top:10px;background:#d4af37;color:#1a1a1a;text-decoration:none;font-weight:bold;padding:9px 16px;border-radius:7px">'+(ms<=15*60000?"Join class":"Open class link")+'</a>';
+      var more=(d.week||[]).filter(function(x){return x.id!==n.id;});
+      if(more.length)h+='<div style="margin-top:12px;font-size:13px;border-top:1px solid rgba(255,255,255,.25);padding-top:8px"><b>This week</b><br>'+more.map(function(x){return fmt(x.start)+' - '+e(x.title)+' ('+e(x.course)+')';}).join("<br>")+'</div>';
+      box.innerHTML=h+'</div>';
+    }
+    paint();
+    setInterval(paint,30000);
+  }catch(x){box.innerHTML="";}
 })();
 </script>
 </body>

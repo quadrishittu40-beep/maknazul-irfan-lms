@@ -171,6 +171,28 @@
     <p class="empty" style="margin-top:8px">Marks you enter are added to the course test scores on the report card.</p>
   </div>
 
+  <div class="card">
+    <h2>Live classes (Zoom / Google Meet)</h2>
+    <div id="lcList"><p class="empty">Loading...</p></div>
+    <h2 style="margin-top:22px;font-size:16px">Set a weekly timetable</h2>
+    <p class="empty">Creates the same class every week with one link. Students see it as "Next class" on their home page and get a reminder about an hour before it starts.</p>
+    <label for="lcTitle">Class title</label>
+    <input id="lcTitle" placeholder="e.g. Tajweed live lesson">
+    <div class="row2">
+      <div><label for="lcProv">Platform</label><select id="lcProv"><option value="ZOOM">Zoom</option><option value="GOOGLE_MEET">Google Meet</option><option value="JITSI">Jitsi</option></select></div>
+      <div><label for="lcUrl">Meeting link</label><input id="lcUrl" placeholder="https://..."></div>
+    </div>
+    <div class="row2">
+      <div><label for="lcDate">First class date</label><input type="date" id="lcDate"></div>
+      <div><label for="lcTime">Start time (Lagos)</label><input type="time" id="lcTime" value="17:00"></div>
+    </div>
+    <div class="row2">
+      <div><label for="lcDur">Length (minutes)</label><input type="number" id="lcDur" value="60" min="15" max="240"></div>
+      <div><label for="lcWeeks">Number of weeks</label><input type="number" id="lcWeeks" value="12" min="1" max="26"></div>
+    </div>
+    <button class="green" id="lcAdd">Create timetable</button>
+  </div>
+
 </main>
 
 <script>
@@ -866,6 +888,53 @@
     btn.disabled = false;
   });
   if (courseId) loadHomework();
+
+  /* ---------- Live classes ---------- */
+  async function loadLive() {
+    var box = document.getElementById("lcList");
+    try {
+      var d = await api("/live-next/course/" + encodeURIComponent(courseId));
+      if (!d.classes.length) { box.innerHTML = '<p class="empty">No upcoming live classes.</p>'; return; }
+      box.innerHTML = "";
+      d.classes.forEach(function (c) {
+        var row = document.createElement("div");
+        row.className = "item";
+        var when = new Date(c.scheduledStart).toLocaleString("en-GB", { timeZone: "Africa/Lagos", weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+        row.innerHTML = "<div><b>" + escA(c.title) + "</b><small>" + when + " &middot; " + escA(c.provider.replace("_", " ").toLowerCase()) + ' &middot; <a href="' + escA(c.meetingUrl) + '" target="_blank" rel="noopener" style="color:#064e3b">link</a></small></div>';
+        var del = document.createElement("button"); del.className = "small"; del.textContent = "Delete";
+        del.addEventListener("click", async function () {
+          if (!confirm("Delete this class?")) return;
+          try { await api("/live-classes/" + encodeURIComponent(c.id), { method: "DELETE" }); loadLive(); } catch (e) { note(e.message, false); }
+        });
+        row.appendChild(del);
+        box.appendChild(row);
+      });
+    } catch (e) { box.innerHTML = '<p class="empty">' + escA(e.message) + "</p>"; }
+  }
+  document.getElementById("lcAdd").addEventListener("click", async function () {
+    var btn = this;
+    var title = document.getElementById("lcTitle").value.trim();
+    var url = document.getElementById("lcUrl").value.trim();
+    var date = document.getElementById("lcDate").value;
+    var time = document.getElementById("lcTime").value;
+    if (title.length < 2 || !url || !date || !time) { note("Fill in the title, link, date and time.", false); return; }
+    btn.disabled = true;
+    try {
+      var d = await api("/live-next/series", {
+        method: "POST",
+        body: JSON.stringify({
+          courseId: courseId, title: title, provider: document.getElementById("lcProv").value, meetingUrl: url,
+          firstDate: date, startTime: time,
+          durationMin: parseInt(document.getElementById("lcDur").value, 10) || 60,
+          weeks: parseInt(document.getElementById("lcWeeks").value, 10) || 1
+        })
+      });
+      note(d.created + " class(es) scheduled. Students have been notified.", true);
+      loadLive();
+    } catch (e) { note(e.message, false); }
+    btn.disabled = false;
+  });
+  if (courseId) loadLive();
 
   if (!courseId) {
     note("No course selected. Go back to the teacher portal.", false);
