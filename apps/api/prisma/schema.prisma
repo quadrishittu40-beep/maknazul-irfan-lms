@@ -1531,3 +1531,125 @@ model AttendanceRecord {
   @@index([studentId])
   @@index([courseId, date])
 }
+
+
+// ============================================================
+// HOMEWORK / ASSIGNMENTS
+// ============================================================
+
+model Assignment {
+  id String @id @default(cuid())
+
+  courseId String
+
+  teacherId String
+
+  title String
+
+  instructions String?
+
+  dueAt DateTime
+
+  maxScore Int @default(10)
+
+  createdAt DateTime @default(now())
+
+  updatedAt DateTime @updatedAt
+
+  @@index([courseId])
+  @@index([dueAt])
+}
+
+model AssignmentSubmission {
+  id String @id @default(cuid())
+
+  assignmentId String
+
+  studentUserId String
+
+  text String?
+
+  fileName String?
+
+  fileMime String?
+
+  fileSize Int?
+
+  fileData Bytes?
+
+  late Boolean @default(false)
+
+  submittedAt DateTime @default(now())
+
+  score Decimal? @db.Decimal(8, 2)
+
+  feedback String?
+
+  markedAt DateTime?
+
+  @@unique([assignmentId, studentUserId])
+  @@index([studentUserId])
+}
+
+// ============================================================
+// PARENT - TEACHER MESSAGES
+// ============================================================
+
+model DirectMessage {
+  id String @id @default(cuid())
+
+  senderId String
+
+  recipientId String
+
+  /* the child the message is about (user id), optional */
+  aboutUserId String?
+
+  body String
+
+  readAt DateTime?
+
+  createdAt DateTime @default(now())
+
+  @@index([recipientId, readAt])
+  @@index([senderId])
+  @@index([createdAt])
+}
+
+
+// ============================================================
+// QURAN MEMORISATION TRACKER
+// ============================================================
+
+model QuranLog {
+  id String @id @default(cuid())
+
+  studentUserId String
+
+  teacherId String
+
+  courseId String?
+
+  /* MEMORISED (new hifz) or REVISED (muraja'ah) */
+  kind String
+
+  surah Int
+
+  fromAyah Int
+
+  toAyah Int
+
+  /* EXCELLENT, GOOD, FAIR or WEAK */
+  grade String?
+
+  note String?
+
+  /* YYYY-MM-DD */
+  date String
+
+  createdAt DateTime @default(now())
+
+  @@index([studentUserId, kind])
+  @@index([teacherId])
+  @@index([date])
+}
