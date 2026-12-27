@@ -426,3 +426,34 @@ export async function downloadMaterialFile(req: AuthenticatedRequest, res: Respo
     return res.status(500).end();
   }
 }
+
+
+const bulkStatusSchema = z.object({
+  ids: z.array(z.string().min(1)).min(1).max(200),
+  status: z.enum(["PUBLISHED", "DRAFT"])
+});
+
+/* Publish (or move back to draft) many of the teacher's own courses in one go. */
+export async function bulkCourseStatus(
+  req: AuthenticatedRequest,
+  res: Response
+) {
+  try {
+    const parsed = bulkStatusSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return failure(res, "Choose at least one course.", 422);
+    }
+    const { ids, status } = parsed.data;
+    const where: any = { id: { in: ids } };
+    if (!isAdmin(req)) where.teacherId = req.user!.id;
+    const r = await prisma.course.updateMany({
+      where: { ...where, NOT: { status } },
+      data: { status }
+    });
+    const mine = await prisma.course.count({ where });
+    return success(res, { changed: r.count, alreadyThere: mine - r.count, skipped: ids.length - mine });
+  } catch (error) {
+    console.error("bulkCourseStatus error:", error);
+    return failure(res, "Unable to update the courses.", 500);
+  }
+}
