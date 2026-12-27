@@ -53,6 +53,20 @@ export async function sendLiveClassReminders(): Promise<{ classes: number; notif
           }
         }
       }
+      /* the teacher gets the reminder by email too */
+      if (canMail) {
+        try {
+          const t = await prisma.user.findUnique({ where: { id: c.teacherId }, select: { email: true, firstName: true } });
+          if (t && !isPlaceholder(t.email)) {
+            const ok = await sendMail(
+              t.email,
+              `Your live class starts soon: ${c.title}`,
+              `Assalamu alaikum ${t.firstName},\n\nYour live class starts soon.\n\n${c.title}\n${c.course.title}\n${when} (Lagos time)\nStudents enrolled: ${users.length}\n\nMeeting link: ${c.meetingUrl}\n\nMAKNAZUL IRFAN ACADEMY`
+            );
+            if (ok) emailed++;
+          }
+        } catch (_) { /* email is optional */ }
+      }
       await markTask(key, `${ids.length} notified`);
       done++;
     }
