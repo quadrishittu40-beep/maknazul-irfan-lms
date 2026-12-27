@@ -541,6 +541,10 @@
         My Courses
       </button>
 
+      <button data-page="requests">
+        Course Requests <span id="reqBadge" style="background:#a12626;color:#fff;border-radius:12px;padding:1px 8px;font-size:12px;margin-left:4px;display:none"></span>
+      </button>
+
       <button data-page="lectures">
         Lectures & Materials
       </button>
@@ -841,6 +845,40 @@
 
     </section>
 
+    <!-- COURSE REQUESTS -->
+    <section
+      id="requests"
+      class="page"
+    >
+
+      <div class="page-title">
+
+        <h2>Course Requests</h2>
+
+        <p>
+          Students asking to join your courses. Tick the ones you want and approve them together.
+        </p>
+
+      </div>
+
+      <div class="card">
+
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px">
+          <select id="reqCourse" onchange="renderRequests()" style="padding:9px;border:1px solid #ccd8d1;border-radius:7px;max-width:100%"></select>
+          <label style="display:flex;gap:6px;align-items:center;font-weight:bold;cursor:pointer">
+            <input type="checkbox" id="reqAll" onchange="selectAllRequests(this.checked)"> Select all
+          </label>
+          <button class="btn btn-green" onclick="decideRequests('approve')">Approve selected</button>
+          <button class="btn btn-gold" onclick="decideRequests('reject')">Decline selected</button>
+          <span id="reqInfo" style="font-size:13px;color:#68756d"></span>
+        </div>
+
+        <div id="requestList"></div>
+
+      </div>
+
+    </section>
+
     <!-- LIVE -->
     <section
       id="live"
@@ -1110,6 +1148,10 @@ function openPage(pageName) {
 
   if (pageName === "live") {
     loadLiveClasses();
+  }
+
+  if (pageName === "requests") {
+    loadRequests();
   }
 
 }
@@ -1395,6 +1437,93 @@ function renderCourses(container, list) {
 
   });
 
+}
+
+/* -----------------------------
+   COURSE REQUESTS
+----------------------------- */
+
+let pendingRequests = [];
+
+async function loadRequests() {
+  try {
+    const r = await apiFetch("/course-requests/pending");
+    const d = extractData(r);
+    pendingRequests = d.requests || [];
+    const badge = document.getElementById("reqBadge");
+    badge.textContent = pendingRequests.length;
+    badge.style.display = pendingRequests.length ? "inline" : "none";
+    const sel = document.getElementById("reqCourse");
+    const keep = sel.value;
+    const names = {};
+    pendingRequests.forEach(function (x) { names[x.courseId] = x.course; });
+    sel.innerHTML = '<option value="">All courses (' + pendingRequests.length + ")</option>" +
+      Object.keys(names).map(function (id) {
+        const n = pendingRequests.filter(function (x) { return x.courseId === id; }).length;
+        return '<option value="' + escapeHtml(id) + '">' + escapeHtml(names[id]) + " (" + n + ")</option>";
+      }).join("");
+    if (keep && names[keep]) sel.value = keep;
+    renderRequests();
+  } catch (e) {
+    showMessage(e.message || "Unable to load the requests.");
+  }
+}
+
+function visibleRequests() {
+  const c = document.getElementById("reqCourse").value;
+  return pendingRequests.filter(function (x) { return !c || x.courseId === c; });
+}
+
+function renderRequests() {
+  const box = document.getElementById("requestList");
+  const list = visibleRequests();
+  document.getElementById("reqAll").checked = false;
+  document.getElementById("reqInfo").textContent = "";
+  if (!list.length) {
+    box.innerHTML = '<div class="empty">No pending course requests.</div>';
+    return;
+  }
+  box.innerHTML = '<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:14px"><tr>' +
+    ["", "Student", "Course", "Level", "Requested"].map(function (h) { return '<th style="text-align:left;padding:7px;border-bottom:1px solid #e3ebe6;color:#064e3b">' + h + "</th>"; }).join("") + "</tr>" +
+    list.map(function (x) {
+      return '<tr><td style="padding:7px;border-bottom:1px solid #eef3f0"><input type="checkbox" class="reqSel" value="' + escapeHtml(x.id) + '" onchange="updateReqInfo()"></td>' +
+        '<td style="padding:7px;border-bottom:1px solid #eef3f0"><b>' + escapeHtml(x.name) + "</b>" + (x.matric ? '<br><span style="color:#68756d;font-size:12px">' + escapeHtml(x.matric) + "</span>" : "") + "</td>" +
+        '<td style="padding:7px;border-bottom:1px solid #eef3f0">' + escapeHtml(x.course) + "</td>" +
+        '<td style="padding:7px;border-bottom:1px solid #eef3f0">' + escapeHtml(x.level || "-") + "</td>" +
+        '<td style="padding:7px;border-bottom:1px solid #eef3f0">' + new Date(x.createdAt).toLocaleDateString("en-GB", { timeZone: "Africa/Lagos" }) + "</td></tr>";
+    }).join("") + "</table></div>";
+}
+
+function selectedRequestIds() {
+  return Array.prototype.map.call(document.querySelectorAll(".reqSel:checked"), function (x) { return x.value; });
+}
+
+function updateReqInfo() {
+  const n = selectedRequestIds().length;
+  document.getElementById("reqInfo").textContent = n ? n + " selected" : "";
+}
+
+function selectAllRequests(on) {
+  Array.prototype.forEach.call(document.querySelectorAll(".reqSel"), function (x) { x.checked = on; });
+  updateReqInfo();
+}
+
+async function decideRequests(action) {
+  const ids = selectedRequestIds();
+  if (!ids.length) { showMessage("Tick at least one request first."); return; }
+  let note = "";
+  if (action === "reject") {
+    note = prompt("Reason for declining (optional):", "") || "";
+  }
+  if (!confirm((action === "approve" ? "Approve " : "Decline ") + ids.length + " request(s)?")) return;
+  try {
+    const r = await apiFetch("/course-requests/bulk/decide", { method: "POST", body: JSON.stringify({ ids: ids, action: action, note: note }) });
+    const d = extractData(r);
+    showMessage(d.done + " request(s) " + d.action + (d.skipped ? ", " + d.skipped + " skipped" : "") + ".", "success");
+    await loadRequests();
+  } catch (e) {
+    showMessage(e.message || "Unable to save the decisions.");
+  }
 }
 
 /* -----------------------------
@@ -2121,6 +2250,7 @@ async function init() {
   }
 
   await loadCourses();
+  loadRequests();
 
 }
 
