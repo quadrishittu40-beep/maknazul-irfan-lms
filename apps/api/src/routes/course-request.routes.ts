@@ -192,52 +192,88 @@ router.get("/pending", requireRole("TEACHER", "ADMIN"), async (req: any, res) =>
   }
 });
 
+type Decision = { ok: true; message: string } | { ok: false; error: string; code: number };
+
+/* One decision: approve (enrol the student) or reject. Used by the single and the bulk routes. */
+async function applyDecision(user: { id: string; role: string }, id: string, approve: boolean, note: string | null): Promise<Decision> {
+  const r = await prisma.courseRequest.findUnique({
+    where: { id },
+    include: {
+      course: { select: { id: true, title: true, teacherId: true } },
+      student: { select: { id: true, userId: true, status: true } }
+    }
+  });
+  if (!r) return { ok: false, error: "Request not found.", code: 404 };
+  if (user.role === "TEACHER" && r.course.teacherId !== user.id) {
+    return { ok: false, error: "This is not your course.", code: 403 };
+  }
+  if (r.status !== "PENDING") return { ok: false, error: "This request was already handled.", code: 400 };
+
+  if (approve) {
+    await prisma.courseEnrollment.upsert({
+      where: { studentId_courseId: { studentId: r.student.id, courseId: r.course.id } },
+      create: { studentId: r.student.id, courseId: r.course.id },
+      update: {}
+    });
+    if (r.student.status === "APPROVED") {
+      await prisma.studentProfile.update({ where: { id: r.student.id }, data: { status: "ENROLLED" } });
+    }
+  }
+  await prisma.courseRequest.update({
+    where: { id: r.id },
+    data: { status: approve ? "APPROVED" : "REJECTED", note, decidedById: user.id, decidedAt: new Date() }
+  });
+  await prisma.notification.create({
+    data: {
+      userId: r.student.userId,
+      type: "COURSE",
+      title: approve ? "Course registration approved" : "Course registration declined",
+      message: approve
+        ? `You are now enrolled in ${r.course.title}.`
+        : `Your request for ${r.course.title} was declined.${note ? " Reason: " + note : ""}`
+    }
+  });
+  return { ok: true, message: approve ? "Student enrolled." : "Request declined." };
+}
+
 async function decide(req: any, res: any, approve: boolean) {
   try {
-    const r = await prisma.courseRequest.findUnique({
-      where: { id: String(req.params.id) },
-      include: {
-        course: { select: { id: true, title: true, teacherId: true } },
-        student: { select: { id: true, userId: true, status: true } }
-      }
-    });
-    if (!r) return failure(res, "Request not found.", 404);
-    if (req.user.role === "TEACHER" && r.course.teacherId !== req.user.id) {
-      return failure(res, "This is not your course.", 403);
-    }
-    if (r.status !== "PENDING") return failure(res, "This request was already handled.", 400);
-
-    if (approve) {
-      await prisma.courseEnrollment.upsert({
-        where: { studentId_courseId: { studentId: r.student.id, courseId: r.course.id } },
-        create: { studentId: r.student.id, courseId: r.course.id },
-        update: {}
-      });
-      if (r.student.status === "APPROVED") {
-        await prisma.studentProfile.update({ where: { id: r.student.id }, data: { status: "ENROLLED" } });
-      }
-    }
     const note = req.body && req.body.note ? String(req.body.note).slice(0, 200) : null;
-    await prisma.courseRequest.update({
-      where: { id: r.id },
-      data: { status: approve ? "APPROVED" : "REJECTED", note, decidedById: req.user.id, decidedAt: new Date() }
-    });
-    await prisma.notification.create({
-      data: {
-        userId: r.student.userId,
-        type: "COURSE",
-        title: approve ? "Course registration approved" : "Course registration declined",
-        message: approve
-          ? `You are now enrolled in ${r.course.title}.`
-          : `Your request for ${r.course.title} was declined.${note ? " Reason: " + note : ""}`
-      }
-    });
-    return success(res, { message: approve ? "Student enrolled." : "Request declined." });
+    const d = await applyDecision(req.user, String(req.params.id), approve, note);
+    if (!d.ok) return failure(res, d.error, d.code);
+    return success(res, { message: d.message });
   } catch (error) {
     console.error("course-request decide error:", error);
     return failure(res, "Unable to save the decision.", 500);
   }
 }
+
+/* Approve or decline many requests in one go. */
+router.post("/bulk/decide", requireRole("TEACHER", "ADMIN"), async (req: any, res) => {
+  try {
+    const ids: string[] = Array.isArray(req.body?.ids) ? req.body.ids.map((x: any) => String(x)).slice(0, 200) : [];
+    const approve = req.body?.action === "approve";
+    if (!ids.length || (req.body?.action !== "approve" && req.body?.action !== "reject")) {
+      return failure(res, "Choose at least one request.", 422);
+    }
+    const note = req.body && req.body.note ? String(req.body.note).slice(0, 200) : null;
+    let done = 0;
+    let skipped = 0;
+    for (const id of ids) {
+      try {
+        const d = await applyDecision(req.user, id, approve, note);
+        if (d.ok) done++; else skipped++;
+      } catch (e) {
+        console.error("bulk decide item failed:", e);
+        skipped++;
+      }
+    }
+    return success(res, { done, skipped, action: approve ? "approved" : "declined" });
+  } catch (error) {
+    console.error("course-request bulk error:", error);
+    return failure(res, "Unable to save the decisions.", 500);
+  }
+});
 
 router.post("/:id/approve", requireRole("TEACHER", "ADMIN"), (req, res) => decide(req, res, true));
 router.post("/:id/reject", requireRole("TEACHER", "ADMIN"), (req, res) => decide(req, res, false));
