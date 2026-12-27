@@ -4,6 +4,7 @@ import {
   listTeacherCourses,
   createTeacherCourse,
   updateTeacherCourse,
+  bulkCourseStatus,
   getTeacherCourse,
   addLectureMaterial,
   deleteLectureMaterial,
@@ -23,6 +24,7 @@ router.use(requireRole("TEACHER", "ADMIN"));
 
 router.get("/courses", listTeacherCourses);
 router.post("/courses", createTeacherCourse);
+router.post("/courses/bulk-status", bulkCourseStatus);
 router.get("/courses/:id", getTeacherCourse);
 router.patch("/courses/:id", updateTeacherCourse);
 
