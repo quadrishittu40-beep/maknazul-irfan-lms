@@ -204,6 +204,70 @@ function buildReportPdf(o: {
   });
 }
 
+/* Bursar report: money movements of the last 24 hours only. No accounts, students, courses or database copy. */
+async function buildBursarReport(): Promise<{ pdf: Buffer; text: string }> {
+  const { listTransactions, summarise } = await import("./bursar.service");
+  const to = new Date();
+  const from = new Date(to.getTime() - 24 * 3600 * 1000);
+  const rows = await listTransactions({ from, to });
+  const sum = summarise(rows);
+  const naira = (n: number) => "N" + Math.round(n).toLocaleString("en-NG");
+  const lagos = (d: Date | string) => new Date(new Date(d).getTime() + 3600000).toISOString().replace("T", " ").slice(0, 16);
+  const lines: string[] = [
+    `Money received: ${naira(sum.collected)} (${sum.paidCount} payments)`,
+    `Payments waiting: ${naira(sum.pending)} (${sum.pendingCount})`,
+    `Failed or cancelled payments: ${sum.failedCount}`
+  ];
+  const text = `TRANSACTIONS IN THE LAST 24 HOURS\n${lines.map((l) => "  " + l).join("\n")}`;
+
+  const pdf: Buffer = await new Promise((resolve, reject) => {
+    try {
+      const doc = new PDFDocument({ size: "A4", margin: 40 });
+      const chunks: Buffer[] = [];
+      doc.on("data", (c: Buffer) => chunks.push(c));
+      doc.on("end", () => resolve(Buffer.concat(chunks)));
+      doc.on("error", reject);
+      const GREEN = "#064e3b";
+      try {
+        const logoPath = path.resolve(__dirname, "../../web/assets/logo.png");
+        if (fs.existsSync(logoPath)) doc.image(logoPath, 595.28 - 40 - 60, 34, { fit: [60, 60] });
+      } catch { /* logo is optional */ }
+      doc.fillColor(GREEN).font("Helvetica-Bold").fontSize(18).text("MAKNAZUL IRFAN ACADEMY");
+      doc.fontSize(13).text("Daily Transactions Report");
+      doc.moveDown(0.3).fillColor("#555555").font("Helvetica").fontSize(10)
+        .text(`Period: ${lagos(from)} to ${lagos(to)} (Lagos time)`);
+      doc.moveDown(0.8).fillColor("#111111").fontSize(11);
+      lines.forEach((l) => doc.text(l));
+
+      if (sum.byType.length) {
+        doc.moveDown(0.6).font("Helvetica-Bold").fillColor(GREEN).text("PAID, BY TYPE").font("Helvetica").fillColor("#111111");
+        sum.byType.forEach((t) => doc.text(`${t.name}: ${naira(t.amount)} (${t.count})`));
+      }
+      if (sum.byMethod.length) {
+        doc.moveDown(0.6).font("Helvetica-Bold").fillColor(GREEN).text("PAID, BY METHOD").font("Helvetica").fillColor("#111111");
+        sum.byMethod.forEach((t) => doc.text(`${t.name}: ${naira(t.amount)} (${t.count})`));
+      }
+
+      doc.moveDown(0.8).font("Helvetica-Bold").fillColor(GREEN).text("TRANSACTIONS").font("Helvetica").fontSize(9).fillColor("#111111");
+      if (!rows.length) {
+        doc.moveDown(0.3).text("No transactions in this period.");
+      } else {
+        for (const r of rows.slice(0, 150)) {
+          if (doc.y > 770) doc.addPage();
+          doc.moveDown(0.35).font("Helvetica-Bold").text(`${lagos(r.date)}  ${r.payer}  -  ${naira(r.amount)}  [${r.status}]`)
+            .font("Helvetica").fillColor("#444444").text(`${r.type}${r.detail ? " - " + r.detail : ""}  |  ${r.method || "-"}  |  ${r.reference || "-"}`)
+            .fillColor("#111111");
+        }
+        if (rows.length > 150) doc.moveDown(0.5).text(`...and ${rows.length - 150} more. Open the bursar portal for the full list.`);
+      }
+      doc.end();
+    } catch (e) {
+      reject(e);
+    }
+  });
+  return { pdf, text };
+}
+
 /* Builds a backup and e-mails the PDF report to the admins. Never throws. */
 export async function emailBackup(): Promise<{ ok: boolean; message: string; sentTo: number; bytes: number }> {
   try {
@@ -234,17 +298,17 @@ export async function emailBackup(): Promise<{ ok: boolean; message: string; sen
         : "The backup is too large to attach. Please log in as admin and download it from Profile > Data backup.\n") +
       `\nMAKNAZUL IRFAN ACADEMY`;
     let sent = 0;
-    /* bursar copy: same report, without the restorable database inside */
+    /* bursar copy: the day's transactions only, nothing from the rest of the database */
     const adminSet = new Set(to);
     const bursarTo = (await bursarRecipients()).filter((e) => !adminSet.has(e));
     if (bursarTo.length) {
       try {
-        const bursarPdf = await buildReportPdf({ activity, counts: b.counts, total, createdAt: b.createdAt, filename: b.filename, data: null });
+        const br = await buildBursarReport();
         const bursarBody =
-          `Assalamu alaikum,\n\nThe daily report of MAKNAZUL IRFAN ACADEMY (${b.createdAt.toUTCString()}) is attached as a PDF.\n\n${activity}\n\nMAKNAZUL IRFAN ACADEMY`;
+          `Assalamu alaikum,\n\nThe daily transactions report of MAKNAZUL IRFAN ACADEMY (${b.createdAt.toUTCString()}) is attached as a PDF.\n\n${br.text}\n\nMAKNAZUL IRFAN ACADEMY`;
         for (const addr of bursarTo) {
-          const ok = await sendMail(addr, `Daily report ${day} - MAKNAZUL IRFAN ACADEMY`, bursarBody, [
-            { filename: `maknazul-daily-report-${day}.pdf`, content: bursarPdf }
+          const ok = await sendMail(addr, `Daily transactions report ${day} - MAKNAZUL IRFAN ACADEMY`, bursarBody, [
+            { filename: `maknazul-transactions-${day}.pdf`, content: br.pdf }
           ]);
           if (ok) sent++;
         }
