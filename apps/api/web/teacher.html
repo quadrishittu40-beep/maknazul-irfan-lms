@@ -744,6 +744,15 @@
 
       <div class="card">
 
+        <div id="bulkBar" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px">
+          <label style="display:flex;gap:6px;align-items:center;font-weight:bold;cursor:pointer">
+            <input type="checkbox" id="selAllCourses" onchange="selectAllCourses(this.checked)"> Select all
+          </label>
+          <button class="btn btn-green" onclick="bulkCourseStatus('PUBLISHED')">Publish selected</button>
+          <button class="btn btn-gold" onclick="bulkCourseStatus('DRAFT')">Move selected to draft</button>
+          <span id="bulkInfo" style="font-size:13px;color:#68756d"></span>
+        </div>
+
         <div
           id="courseList"
           class="course-grid"
@@ -1270,6 +1279,36 @@ async function loadCourses() {
 
 }
 
+function selectedCourseIds() {
+  return Array.prototype.map.call(document.querySelectorAll(".courseSel:checked"), function (x) { return x.value; });
+}
+
+function updateBulkInfo() {
+  var n = selectedCourseIds().length;
+  document.getElementById("bulkInfo").textContent = n ? n + " selected" : "";
+}
+
+function selectAllCourses(on) {
+  Array.prototype.forEach.call(document.querySelectorAll(".courseSel"), function (x) { x.checked = on; });
+  updateBulkInfo();
+}
+
+async function bulkCourseStatus(status) {
+  var ids = selectedCourseIds();
+  if (!ids.length) { showMessage("Tick at least one course first."); return; }
+  var word = status === "PUBLISHED" ? "publish" : "move to draft";
+  if (!confirm("Do you want to " + word + " " + ids.length + " course(s)?")) return;
+  try {
+    var r = await apiFetch("/teacher/courses/bulk-status", { method: "POST", body: JSON.stringify({ ids: ids, status: status }) });
+    var d = extractData(r);
+    showMessage(d.changed + " course(s) " + (status === "PUBLISHED" ? "published" : "moved to draft") + (d.alreadyThere ? ", " + d.alreadyThere + " already were" : "") + ".", "success");
+    var all = document.getElementById("selAllCourses"); if (all) all.checked = false;
+    await loadCourses();
+  } catch (e) {
+    showMessage(e.message || "Unable to update the courses.");
+  }
+}
+
 function renderCourses(container, list) {
 
   container.innerHTML = "";
@@ -1299,10 +1338,12 @@ function renderCourses(container, list) {
 
     card.innerHTML = `
 
+      ${container.id === "courseList" ? `<label style="display:flex;gap:6px;align-items:center;font-size:13px;margin-bottom:6px;cursor:pointer"><input type="checkbox" class="courseSel" value="${escapeHtml(id)}" onchange="updateBulkInfo()"> Select</label>` : ""}
       <h4>
         ${escapeHtml(
           getCourseTitle(course)
         )}
+        <span style="font-size:11px;font-weight:bold;padding:2px 8px;border-radius:12px;margin-left:6px;${course?.status === "PUBLISHED" ? "background:#e8f7ed;color:#176b3a" : "background:#fff4d6;color:#8a6a00"}">${escapeHtml(course?.status || "DRAFT")}</span>
       </h4>
 
       <p>
