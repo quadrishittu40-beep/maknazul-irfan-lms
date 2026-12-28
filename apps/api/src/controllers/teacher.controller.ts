@@ -327,12 +327,32 @@ export async function unenrollStudent(req: AuthenticatedRequest, res: Response) 
 ========================================================= */
 
 const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
+const MAX_AUDIO_BYTES = 30 * 1024 * 1024;
+
+const AUDIO_EXT: Record<string, string> = {
+  mp3: "audio/mpeg",
+  m4a: "audio/mp4",
+  aac: "audio/aac",
+  wav: "audio/wav",
+  ogg: "audio/ogg",
+  oga: "audio/ogg",
+  opus: "audio/ogg",
+  amr: "audio/amr",
+  wma: "audio/x-ms-wma",
+  flac: "audio/flac"
+};
+
+/* Phones often send audio as application/octet-stream: work the real type out from the file name. */
+function audioMimeFromName(name: string): string | null {
+  const m = /\.([a-z0-9]+)$/i.exec(name || "");
+  return m ? AUDIO_EXT[m[1].toLowerCase()] || null : null;
+}
 
 function materialTypeFor(mime: string, name: string) {
   const n = name.toLowerCase();
   if (mime === "application/pdf" || n.endsWith(".pdf")) return "PDF" as const;
   if (mime.startsWith("image/")) return "IMAGE" as const;
-  if (mime.startsWith("audio/")) return "AUDIO" as const;
+  if (mime.startsWith("audio/") || audioMimeFromName(n)) return "AUDIO" as const;
   if (mime.startsWith("video/")) return "VIDEO" as const;
   if (/\.(pptx?|key)$/.test(n)) return "DOCUMENT" as const;
   if (/\.(docx?|xlsx?|txt|rtf|odt)$/.test(n)) return "DOCUMENT" as const;
@@ -348,12 +368,13 @@ export async function uploadLectureMaterial(req: AuthenticatedRequest, res: Resp
     if (!Buffer.isBuffer(body) || body.length === 0) {
       return failure(res, "No file was received.", 422);
     }
-    if (body.length > MAX_UPLOAD_BYTES) {
-      return failure(res, "The file is too large. The limit is 15 MB.", 413);
-    }
-
-    const mime = String(req.headers["content-type"] || "application/octet-stream").split(";")[0];
+    let mime = String(req.headers["content-type"] || "application/octet-stream").split(";")[0];
     const originalName = String(req.query.name || "file").slice(0, 200);
+    if (!mime || mime === "application/octet-stream") mime = audioMimeFromName(originalName) || mime;
+    const isAudio = mime.startsWith("audio/");
+    if (body.length > (isAudio ? MAX_AUDIO_BYTES : MAX_UPLOAD_BYTES)) {
+      return failure(res, isAudio ? "The audio file is too large. The limit is 30 MB." : "The file is too large. The limit is 15 MB.", 413);
+    }
     const title = String(req.query.title || originalName).trim().slice(0, 200);
     if (title.length < 2) return failure(res, "Enter a title for the material.", 422);
 
@@ -417,10 +438,30 @@ export async function downloadMaterialFile(req: AuthenticatedRequest, res: Respo
     if (!allowed) return res.status(403).end();
 
     const safe = (material.originalName || material.title || "file").replace(/[^a-zA-Z0-9._-]+/g, "_");
-    res.setHeader("Content-Type", material.mimeType || "application/octet-stream");
+    let ctype = material.mimeType || "application/octet-stream";
+    if (ctype === "application/octet-stream") ctype = audioMimeFromName(material.originalName || "") || ctype;
+    res.setHeader("Content-Type", ctype);
     res.setHeader("Content-Disposition", `inline; filename="${safe}"`);
     res.setHeader("Cache-Control", "private, no-cache");
-    return res.send(Buffer.from(material.file.data));
+    res.setHeader("Accept-Ranges", "bytes");
+    const buf = Buffer.from(material.file.data);
+    /* audio/video players ask for byte ranges so that listeners can skip forward and back */
+    const range = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range || ""));
+    if (range && buf.length) {
+      let start = range[1] ? parseInt(range[1], 10) : 0;
+      let end = range[2] ? parseInt(range[2], 10) : buf.length - 1;
+      if (!range[1] && range[2]) { start = Math.max(0, buf.length - parseInt(range[2], 10)); end = buf.length - 1; }
+      end = Math.min(end, buf.length - 1);
+      if (start > end || start >= buf.length) {
+        res.setHeader("Content-Range", `bytes */${buf.length}`);
+        return res.status(416).end();
+      }
+      res.status(206);
+      res.setHeader("Content-Range", `bytes ${start}-${end}/${buf.length}`);
+      res.setHeader("Content-Length", String(end - start + 1));
+      return res.end(buf.subarray(start, end + 1));
+    }
+    return res.send(buf);
   } catch (error) {
     console.error("downloadMaterialFile error:", error);
     return res.status(500).end();
