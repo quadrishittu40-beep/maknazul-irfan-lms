@@ -322,8 +322,8 @@
       var mt = document.createElement("input"); mt.placeholder = "Material title";
       var mu = document.createElement("input"); mu.placeholder = "Link (https://...) to PDF, video, audio, doc";
       var ty = document.createElement("select");
-      ["PDF","DOCUMENT","VIDEO","AUDIO","IMAGE","PRESENTATION","OTHER"].forEach(function (t) {
-        var o = document.createElement("option"); o.value = t; o.textContent = t; ty.appendChild(o);
+      [["PDF","PDF"],["DOCUMENT","Document"],["VIDEO","Video"],["AUDIO","Audio"],["IMAGE","Image"],["OTHER","Other"]].forEach(function (t) {
+        var o = document.createElement("option"); o.value = t[0]; o.textContent = t[1]; ty.appendChild(o);
       });
       var ab = el("button", "Add material", "small");
       ab.addEventListener("click", async function () {
@@ -344,7 +344,7 @@
       up.appendChild(el("div", "Or upload a file (PDF, document, image, audio or video, up to 15 MB):", "uplabel"));
       var uf = document.createElement("input");
       uf.type = "file";
-      uf.accept = ".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,image/*,audio/*,video/*";
+      uf.accept = ".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.mp3,.m4a,.wav,.aac,.ogg,.opus,.amr,.wma,.flac,image/*,audio/*,video/*";
       var ut = document.createElement("input");
       ut.placeholder = "Title (optional - the file name is used if empty)";
       var ub = el("button", "Upload file", "small");
@@ -372,6 +372,40 @@
       });
       up.appendChild(uf); up.appendChild(ut); up.appendChild(ub);
       mat.appendChild(up);
+
+      /* dedicated audio upload: recitations, tajweed practice, lecture recordings */
+      var au = el("div", undefined, "upform");
+      au.appendChild(el("div", "Upload an audio file (mp3, m4a, wav, ogg... up to 30 MB):", "uplabel"));
+      var af = document.createElement("input");
+      af.type = "file";
+      af.accept = "audio/*,.mp3,.m4a,.wav,.aac,.ogg,.opus,.amr,.wma,.flac";
+      var at = document.createElement("input");
+      at.placeholder = "Audio title (optional)";
+      var ab2 = el("button", "Upload audio", "small");
+      ab2.addEventListener("click", async function () {
+        var f = af.files && af.files[0];
+        if (!f) { note("Choose an audio file first.", false); return; }
+        if (f.size > 30 * 1024 * 1024) { note("That audio file is over 30 MB.", false); return; }
+        ab2.disabled = true; ab2.textContent = "Uploading...";
+        try {
+          var res = await fetch("/api/teacher/lectures/" + encodeURIComponent(lec.id) +
+            "/materials/upload?name=" + encodeURIComponent(f.name) +
+            "&title=" + encodeURIComponent(at.value.trim() || f.name), {
+            method: "POST",
+            credentials: "include",
+            headers: { "Content-Type": f.type || "application/octet-stream" },
+            body: f
+          });
+          var data = {};
+          try { data = await res.json(); } catch (e) {}
+          if (res.status === 401) { location.href = "login.html?portal=staff"; return; }
+          if (!res.ok) throw new Error(data.message || "Upload failed (" + res.status + ")");
+          note("Audio uploaded.", true);
+          await load();
+        } catch (e) { note(e.message, false); ab2.disabled = false; ab2.textContent = "Upload audio"; }
+      });
+      au.appendChild(af); au.appendChild(at); au.appendChild(ab2);
+      mat.appendChild(au);
       ll.appendChild(mat);
     });
 

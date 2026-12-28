@@ -261,6 +261,7 @@
     /* MATERIALS */
 
     .material {
+      flex-wrap: wrap;
       border: 1px solid #e2e9e4;
 
       border-radius: 9px;
@@ -1839,6 +1840,68 @@ function renderMaterials() {
         );
 
 
+      if (String(type).toUpperCase() === "AUDIO") {
+
+        button.textContent = "Play";
+
+        button.addEventListener(
+          "click",
+          async function () {
+
+            const old = item.querySelector("audio");
+
+            if (old) {
+              old.remove();
+              button.textContent = "Play";
+              return;
+            }
+
+            button.disabled = true;
+
+            try {
+
+              const result =
+                await apiRequest(
+                  "/lectures/materials/" +
+                  encodeURIComponent(material.id) +
+                  "/url"
+                );
+
+              const data = result.data || result;
+              const url = data.url || data.downloadUrl || data.signedUrl;
+
+              if (!url) {
+                throw new Error("No audio URL was returned.");
+              }
+
+              const player = document.createElement("audio");
+              player.controls = true;
+              player.preload = "none";
+              player.src = url;
+              player.style.cssText = "width:100%;margin-top:10px;display:block";
+              item.appendChild(player);
+              button.textContent = "Close player";
+              player.play().catch(function () {});
+
+            } catch (error) {
+
+              showNotice(
+                error.message ||
+                "Unable to play this audio.",
+                "error"
+              );
+
+            } finally {
+
+              button.disabled = false;
+
+            }
+
+          }
+        );
+
+      } else {
+
       button.addEventListener(
         "click",
         function () {
@@ -1850,6 +1913,8 @@ function renderMaterials() {
 
         }
       );
+
+      }
 
 
       container.appendChild(

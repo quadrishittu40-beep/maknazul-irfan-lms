@@ -27,7 +27,7 @@ a.btn{display:inline-block;background:#d4af37;color:#1a1a1a;text-decoration:none
 .err{background:#fdeaea;color:#a12626;border-radius:8px;padding:10px 12px;margin-bottom:14px;font-size:14px}
 </style></head><body>
 <header><b>MAKNAZUL IRFAN &middot; Parent Portal</b><span><a href="messages.html" style="color:#fff;text-decoration:none;font-weight:bold;border:1px solid #d4af37;padding:7px 12px;border-radius:6px;margin-right:8px;font-size:14px">Messages <span id="msgBadge"></span></a><button onclick="logout()">Logout</button></span></header>
-<main><div id="msg"></div><div id="root"><div class="card"><p class="empty">Loading...</p></div></div></main>
+<main><div id="msg"></div><div id="dateCountdown" style="margin-top:14px"></div><div id="root"><div class="card"><p class="empty">Loading...</p></div></div></main>
 <script>
 function esc(s){return String(s==null?"":s).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c];});}
 function naira(n){return "₦"+Number(n||0).toLocaleString("en-NG");}
@@ -176,4 +176,5 @@ async function loadAll(){
   }
   loadAll();
 })();
-</script></body></html>
+</script><script src="/countdown.js"></script>
+</body></html>
