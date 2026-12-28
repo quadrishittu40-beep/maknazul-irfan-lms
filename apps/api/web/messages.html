@@ -36,6 +36,7 @@ button.green{background:#064e3b;color:#fff}button:disabled{opacity:.6}
 </div>
 <div class="card" id="newCard">
   <h2>New message</h2>
+  <input id="toFind" placeholder="Search by name" style="width:100%;padding:10px;border:1px solid #ccd8d1;border-radius:7px;font-size:15px;margin-bottom:8px;display:none">
   <select id="toSel"><option value="">Loading contacts...</option></select>
   <p class="empty" id="aboutLine"></p>
   <textarea id="newBody" maxlength="2000" placeholder="Write your message"></textarea>
@@ -73,12 +74,20 @@ button.green{background:#064e3b;color:#fff}button:disabled{opacity:.6}
       Array.prototype.forEach.call(box.querySelectorAll(".row"),function(r){r.addEventListener("click",function(){openThread(r.getAttribute("data-u"));});});
     }catch(e){flash(e.message,true);}
   }
+  function fillContacts(){
+    var q=(document.getElementById("toFind").value||"").toLowerCase();
+    var s=document.getElementById("toSel"),keep=s.value;
+    var list=contacts.filter(function(c){return !q||c.name.toLowerCase().indexOf(q)>-1;});
+    s.innerHTML='<option value="">'+(contacts.length?"Choose who to message":"No one to message yet")+'</option>'+list.map(function(c){return'<option value="'+esc(c.userId)+'">'+esc(c.name)+' ('+esc(c.role.toLowerCase())+')</option>';}).join("");
+    if(keep)s.value=keep;
+  }
+  document.getElementById("toFind").addEventListener("input",fillContacts);
   async function loadContacts(){
     try{
       var d=await api("/contacts");
       contacts=d.contacts;
-      var s=document.getElementById("toSel");
-      s.innerHTML='<option value="">'+(contacts.length?"Choose who to message":"No one to message yet")+'</option>'+contacts.map(function(c){return'<option value="'+esc(c.userId)+'">'+esc(c.name)+' ('+esc(c.role.toLowerCase())+')</option>';}).join("");
+      document.getElementById("toFind").style.display=contacts.length>12?"block":"none";
+      fillContacts();
     }catch(e){flash(e.message,true);}
   }
   document.getElementById("toSel").addEventListener("change",function(){
@@ -118,7 +127,7 @@ button.green{background:#064e3b;color:#fff}button:disabled{opacity:.6}
   document.getElementById("closeThread").addEventListener("click",function(){document.getElementById("threadCard").style.display="none";current=null;});
   fetch("/api/auth/me",{credentials:"include"}).then(function(r){return r.json();}).then(function(d){
     var u=d.user||(d.data&&d.data.user)||{};
-    document.getElementById("back").href=u.role==="PARENT"?"parent.html":"teacher.html";
+    document.getElementById("back").href=u.role==="PARENT"?"parent.html":u.role==="ADMIN"?"admin.html":"teacher.html";
   }).catch(function(){document.getElementById("back").href="parent.html";});
   loadContacts();loadConvs();
   var q=new URLSearchParams(location.search).get("u");if(q)openThread(q);
