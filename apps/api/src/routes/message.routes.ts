@@ -8,13 +8,23 @@ import { sendMail, mailConfigured } from "../services/mail.service";
 
 const router = Router();
 router.use(requireAuth);
-router.use(requireRole("PARENT", "TEACHER"));
+router.use(requireRole("PARENT", "TEACHER", "ADMIN"));
 
 const nm = (u: { firstName: string; lastName: string }) => `${u.firstName} ${u.lastName}`.trim();
 
 /* People this user is allowed to start a conversation with */
 async function contactsOf(me: { id: string; role: string }) {
   const out = new Map<string, { userId: string; name: string; role: string; about: Set<string> }>();
+  if (me.role === "ADMIN") {
+    /* the principal can write to every parent and teacher */
+    const people = await prisma.user.findMany({
+      where: { isActive: true, role: { in: ["PARENT", "TEACHER"] as any } },
+      select: { id: true, firstName: true, lastName: true, role: true },
+      take: 3000
+    });
+    for (const u of people) out.set(u.id, { userId: u.id, name: nm(u), role: String(u.role), about: new Set<string>() });
+    return out;
+  }
   if (me.role === "PARENT") {
     const links = await prisma.parentLink.findMany({
       where: { parentId: me.id },
@@ -57,6 +67,9 @@ async function contactsOf(me: { id: string; role: string }) {
       out.set(l.parent.id, o);
     }
   }
+  /* parents and teachers can also write to the academy office (admin) */
+  const admins = await prisma.user.findMany({ where: { isActive: true, role: "ADMIN" as any }, select: { id: true, firstName: true, lastName: true } });
+  for (const u of admins) out.set(u.id, { userId: u.id, name: nm(u) + " (Academy office)", role: "ADMIN", about: new Set<string>() });
   return out;
 }
 
@@ -169,15 +182,22 @@ router.post("/send", async (req: any, res) => {
     await prisma.notification.create({
       data: { userId: to.id, type: "SYSTEM", title: "New message from " + who, message: body.slice(0, 140) }
     }).catch(() => {});
-    /* parents may not log in often: also send an email when they have a real address */
-    if (to.role === "PARENT" && !/noemail|\.local$/i.test(to.email) && mailConfigured()) {
+    /* parents (and everyone else) may not log in often: also e-mail the message when they have a real address */
+    if (/noemail|\.local$/i.test(to.email)) {
+      console.warn("message email skipped (placeholder address) for user", to.id);
+    } else if (!mailConfigured()) {
+      console.warn("message email skipped: mail is not configured");
+    } else {
       try {
-        await sendMail(
+        const ok = await sendMail(
           to.email,
-          "New message from " + who + " - MAKNAZUL IRFAN",
-          `Assalamu alaykum ${to.firstName},\n\n${who} sent you a message:\n\n"${body}"\n\nTo reply, log in to the Parent Portal and open Messages:\nhttps://maknazul-irfan-lms.onrender.com/messages.html\n\nMAKNAZUL IRFAN Online Islamic & Arabic Institute`
+          "New message from " + who + " - MAKNAZUL IRFAN ACADEMY",
+          `Assalamu alaikum ${to.firstName},\n\n${who} sent you a message:\n\n"${body}"\n\nTo reply, log in and open Messages:\nhttps://maknazul-irfan-lms.onrender.com/messages.html\n\nMAKNAZUL IRFAN Online Islamic & Arabic Institute`
         );
-      } catch (_) { /* email is optional */ }
+        if (!ok) console.warn("message email was not accepted by the mail service for user", to.id);
+      } catch (e) {
+        console.error("message email failed:", e);
+      }
     }
     return success(res, { ok: true }, 201);
   } catch (e) {
