@@ -34,7 +34,7 @@ router.delete("/courses/:id/enroll/:studentId", unenrollStudent);
 router.post("/lectures/:id/materials", addLectureMaterial);
 router.post(
   "/lectures/:id/materials/upload",
-  express.raw({ type: () => true, limit: "16mb" }),
+  express.raw({ type: () => true, limit: "32mb" }),
   uploadLectureMaterial
 );
 router.delete("/materials/:id", deleteLectureMaterial);
