@@ -4,39 +4,11 @@ import { success, failure } from "../utils/http";
 import { requireAuth } from "../middleware/auth";
 import { requireRole } from "../middleware/role";
 import { feeForLevel, currentPeriod } from "../services/termfee.service";
+import { lagosMonthStart, lagosDayStart, incomeBetween } from "../services/finance.service";
 
 const router = Router();
 router.use(requireAuth);
 router.use(requireRole("ADMIN"));
-
-/* Start of a Lagos (UTC+1) calendar month as a UTC instant */
-function lagosMonthStart(offsetMonths: number): Date {
-  const n = new Date(Date.now() + 3600000);
-  return new Date(Date.UTC(n.getUTCFullYear(), n.getUTCMonth() + offsetMonths, 1) - 3600000);
-}
-function lagosDayStart(): Date {
-  const n = new Date(Date.now() + 3600000);
-  return new Date(Date.UTC(n.getUTCFullYear(), n.getUTCMonth(), n.getUTCDate()) - 3600000);
-}
-
-async function incomeBetween(from: Date, to: Date) {
-  const range = { gte: from, lt: to };
-  const [courses, adm, term, exam, cert] = await Promise.all([
-    prisma.payment.aggregate({ where: { status: "PAID", createdAt: range }, _sum: { amount: true }, _count: true }),
-    prisma.admissionFee.aggregate({ where: { status: "PAID", paidAt: range }, _sum: { amount: true }, _count: true }),
-    prisma.termFee.aggregate({ where: { status: "PAID", paidAt: range }, _sum: { amount: true }, _count: true }),
-    prisma.examRegistration.aggregate({ where: { status: "PAID", paidAt: range }, _sum: { amount: true }, _count: true }),
-    prisma.certificate.aggregate({ where: { feeStatus: "PAID", feePaidAt: range, feeAmount: { gt: 0 } }, _sum: { feeAmount: true }, _count: true })
-  ]);
-  const parts = [
-    { label: "Quarterly fees", amount: Number(term._sum.amount || 0), count: term._count },
-    { label: "Admission fees", amount: Number(adm._sum.amount || 0), count: adm._count },
-    { label: "Exam fees", amount: Number(exam._sum.amount || 0), count: exam._count },
-    { label: "Certificate fees", amount: Number(cert._sum.feeAmount || 0), count: cert._count },
-    { label: "Course payments", amount: Number(courses._sum.amount || 0), count: courses._count }
-  ];
-  return { total: parts.reduce((t, p) => t + p.amount, 0), parts };
-}
 
 router.get("/summary", async (_req, res) => {
   try {
@@ -111,6 +83,27 @@ router.get("/summary", async (_req, res) => {
     live.forEach((x) => active.add(x.userId));
     quran.forEach((x) => active.add(x.studentUserId));
 
+    /* real logins: students who actually signed in (or were seen) recently */
+    const [loggedIn7, inactiveRows] = await Promise.all([
+      prisma.studentProfile.count({ where: { status: { in: ["APPROVED", "ENROLLED"] }, user: { isActive: true, lastSeenAt: { gte: week } } } }),
+      prisma.studentProfile.findMany({
+        where: {
+          status: { in: ["APPROVED", "ENROLLED"] },
+          user: { isActive: true, OR: [{ lastSeenAt: null }, { lastSeenAt: { lt: new Date(now.getTime() - 14 * 86400000) } }] }
+        },
+        select: { matricNumber: true, level: { select: { name: true } }, user: { select: { firstName: true, lastName: true, lastSeenAt: true } } },
+        take: 400
+      })
+    ]);
+    const inactive = inactiveRows
+      .map((s) => ({
+        name: `${s.user.firstName} ${s.user.lastName}`.trim(),
+        matric: s.matricNumber || "",
+        level: s.level?.name || "",
+        lastSeen: s.user.lastSeenAt
+      }))
+      .sort((a, b) => (a.lastSeen ? a.lastSeen.getTime() : 0) - (b.lastSeen ? b.lastSeen.getTime() : 0));
+
     return success(res, {
       period: cur.label,
       income: {
@@ -131,6 +124,10 @@ router.get("/summary", async (_req, res) => {
         newThisMonth: newMonth,
         newThisWeek: newWeek,
         activeLast7Days: active.size,
+        loggedInLast7Days: loggedIn7,
+        inactiveCount: inactive.length,
+        neverLoggedIn: inactive.filter((x) => !x.lastSeen).length,
+        inactive: inactive.slice(0, 25),
         recent: recentNew.map((s) => ({ name: `${s.user.firstName} ${s.user.lastName}`.trim(), status: s.status, level: s.level?.name || "", date: s.createdAt }))
       }
     });
