@@ -115,11 +115,11 @@ async function deliverEmails(id: string, emails: string[], title: string, messag
       failed++;
     }
     if ((i + 1) % 10 === 0) {
-      await prisma.announcement.update({ where: { id }, data: { emailSent: sent, emailFailed: failed } }).catch(() => {});
+      await prisma.broadcast.update({ where: { id }, data: { emailSent: sent, emailFailed: failed } }).catch(() => {});
     }
     await new Promise((r) => setTimeout(r, 250));
   }
-  await prisma.announcement.update({ where: { id }, data: { emailSent: sent, emailFailed: failed, status: "DONE" } }).catch(() => {});
+  await prisma.broadcast.update({ where: { id }, data: { emailSent: sent, emailFailed: failed, status: "DONE" } }).catch(() => {});
 }
 
 router.post("/send", async (req: any, res) => {
@@ -142,7 +142,7 @@ router.post("/send", async (req: any, res) => {
     const wantMail = d.email !== false && mailConfigured();
     const emails = wantMail ? a.emails : [];
 
-    const row = await prisma.announcement.create({
+    const row = await prisma.broadcast.create({
       data: {
         title: d.title,
         message: d.message,
@@ -175,8 +175,8 @@ router.post("/send", async (req: any, res) => {
 router.get("/history", async (_req, res) => {
   try {
     /* a restart can leave one stuck on SENDING */
-    await prisma.announcement.updateMany({ where: { status: "SENDING", createdAt: { lt: new Date(Date.now() - 2 * 3600000) } }, data: { status: "DONE" } });
-    const rows = await prisma.announcement.findMany({ orderBy: { createdAt: "desc" }, take: 40 });
+    await prisma.broadcast.updateMany({ where: { status: "SENDING", createdAt: { lt: new Date(Date.now() - 2 * 3600000) } }, data: { status: "DONE" } });
+    const rows = await prisma.broadcast.findMany({ orderBy: { createdAt: "desc" }, take: 40 });
     return success(res, {
       items: rows.map((r) => ({
         id: r.id,
