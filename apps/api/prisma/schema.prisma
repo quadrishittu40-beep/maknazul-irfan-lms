@@ -1653,3 +1653,101 @@ model QuranLog {
   @@index([teacherId])
   @@index([date])
 }
+
+
+// ============================================================
+// ANNOUNCEMENTS, RECITATIONS, EXPENSES (added Dec 2026)
+// ============================================================
+
+model Announcement {
+  id String @id @default(cuid())
+
+  title String
+
+  message String @db.Text
+
+  /* ALL, PARENTS, TEACHERS, STUDENTS, COURSE */
+  audience String
+
+  courseId String?
+
+  courseTitle String?
+
+  senderId String
+
+  recipients Int @default(0)
+
+  emailTotal Int @default(0)
+
+  emailSent Int @default(0)
+
+  emailFailed Int @default(0)
+
+  /* SENDING or DONE */
+  status String @default("SENDING")
+
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+model RecitationSubmission {
+  id String @id @default(cuid())
+
+  studentUserId String
+
+  courseId String?
+
+  surah Int
+
+  fromAyah Int
+
+  toAyah Int
+
+  mime String
+
+  audio Bytes
+
+  size Int
+
+  note String?
+
+  /* PENDING or REVIEWED */
+  status String @default("PENDING")
+
+  /* EXCELLENT, GOOD, FAIR or WEAK */
+  grade String?
+
+  feedback String?
+
+  reviewedById String?
+
+  reviewedAt DateTime?
+
+  logged Boolean @default(false)
+
+  createdAt DateTime @default(now())
+
+  @@index([studentUserId])
+  @@index([status])
+  @@index([courseId])
+}
+
+model Expense {
+  id String @id @default(cuid())
+
+  /* YYYY-MM-DD */
+  date String
+
+  category String
+
+  description String
+
+  amount Decimal @db.Decimal(12, 2)
+
+  recordedById String
+
+  createdAt DateTime @default(now())
+
+  @@index([date])
+}
