@@ -61,7 +61,23 @@ function verifySession(token: string): SessionPayload | null {
   }
 }
 
+/* Remember when someone was last seen (fire and forget; never blocks or breaks a request). */
+const lastTouched = new Map<string, number>();
+function touchLastSeen(userId: string, force = false) {
+  try {
+    const now = Date.now();
+    const prev = lastTouched.get(userId) || 0;
+    if (!force && now - prev < 10 * 60 * 1000) return;
+    lastTouched.set(userId, now);
+    if (lastTouched.size > 5000) lastTouched.clear();
+    void prisma.user.update({ where: { id: userId }, data: { lastSeenAt: new Date(now) }, select: { id: true } }).catch(() => {});
+  } catch {
+    /* ignore */
+  }
+}
+
 export function createSession(res: Response, userId: string) {
+  touchLastSeen(userId, true);
   const expiresAt =
     Date.now() + env.SESSION_DAYS * 24 * 60 * 60 * 1000;
 
@@ -149,6 +165,7 @@ export async function requireAuth(
     }
 
     req.user = user;
+    touchLastSeen(user.id);
 
     next();
   } catch (error) {
