@@ -55,6 +55,10 @@ import messageRoutes from "./routes/message.routes";
 import quranRoutes from "./routes/quran.routes";
 import dashboardRoutes from "./routes/dashboard.routes";
 import liveNextRoutes from "./routes/live-next.routes";
+import announceRoutes from "./routes/announce.routes";
+import recitationRoutes from "./routes/recitation.routes";
+import studentImportRoutes from "./routes/student-import.routes";
+import expenseRoutes from "./routes/expense.routes";
 import { startScheduler } from "./services/scheduler.service";
 import { requireAuth as examRequireAuth } from "./middleware/auth";
 
@@ -234,6 +238,10 @@ app.use("/api/messages", messageRoutes);
 app.use("/api/quran", quranRoutes);
 app.use("/api/dashboard", dashboardRoutes);
 app.use("/api/live-next", liveNextRoutes);
+app.use("/api/announce", announceRoutes);
+app.use("/api/recitations", recitationRoutes);
+app.use("/api/import-students", studentImportRoutes);
+app.use("/api/expenses", expenseRoutes);
 
 /* Authentication */
 app.use(
