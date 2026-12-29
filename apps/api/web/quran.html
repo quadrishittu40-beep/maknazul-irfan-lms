@@ -29,6 +29,10 @@ table{width:100%;border-collapse:collapse;font-size:14px}th,td{padding:7px 5px;t
 <header><h1>Quran Memorisation Tracker</h1><a id="back" href="teacher.html">&larr; Back</a></header>
 <main>
 <div id="flash"></div>
+<div class="card" id="recCard">
+  <h2>Recordings to review <span id="recCount" style="font-size:13px;color:#68756d"></span></h2>
+  <div id="recList" class="empty">Loading...</div>
+</div>
 <div class="card">
   <h2>Student</h2>
   <input id="q" placeholder="Search by name (optional)">
@@ -126,7 +130,38 @@ table{width:100%;border-collapse:collapse;font-size:14px}th,td{padding:7px 5px;t
     }catch(e){flash(e.message,true);}
     btn.disabled=false;
   });
+
+  var gtxt={EXCELLENT:"Excellent",GOOD:"Good",FAIR:"Fair",WEAK:"Needs work"};
+  async function loadRecs(){
+    var box=document.getElementById("recList");
+    try{
+      var r=await fetch("/api/recitations/review",{credentials:"include"});
+      var d=await r.json();if(!r.ok)throw new Error(d.message||"x");
+      document.getElementById("recCount").textContent=d.items.length?"("+d.items.length+" waiting)":"";
+      if(!d.items.length){box.className="empty";box.textContent="No recordings are waiting. New ones from your students appear here.";return;}
+      box.className="";
+      box.innerHTML=d.items.map(function(x){
+        return '<div style="border-top:1px solid #e3ebe6;padding:12px 0" data-id="'+esc(x.id)+'"><b>'+esc(x.studentName)+'</b> &middot; '+esc(x.surahName)+' '+x.fromAyah+'-'+x.toAyah
+          +'<div class="empty">'+new Date(x.createdAt).toLocaleString("en-GB",{timeZone:"Africa/Lagos"})+(x.courseTitle?" &middot; "+esc(x.courseTitle):"")+(x.note?" &middot; "+esc(x.note):"")+'</div>'
+          +'<audio controls preload="none" style="width:100%;margin:6px 0" src="/api/recitations/'+encodeURIComponent(x.id)+'/audio"></audio>'
+          +'<div class="g3"><div><label>Quality</label><select class="rg"><option value="EXCELLENT">Excellent</option><option value="GOOD" selected>Good</option><option value="FAIR">Fair</option><option value="WEAK">Needs work</option></select></div>'
+          +'<div><label>Add to tracker</label><select class="rl"><option value="NONE">No</option><option value="MEMORISED">As memorised</option><option value="REVISED">As revised</option></select></div><div></div></div>'
+          +'<label>Feedback for the student</label><input class="rf" maxlength="600" placeholder="e.g. Good, watch the madd in ayah 3">'
+          +'<button class="green rs">Save review</button></div>';
+      }).join("");
+      Array.prototype.forEach.call(box.querySelectorAll(".rs"),function(b){b.addEventListener("click",async function(){
+        var row=b.parentNode;b.disabled=true;
+        try{
+          var res=await fetch("/api/recitations/"+encodeURIComponent(row.getAttribute("data-id"))+"/review",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:JSON.stringify({grade:row.querySelector(".rg").value,log:row.querySelector(".rl").value,feedback:row.querySelector(".rf").value||undefined})});
+          var dd=await res.json();if(!res.ok)throw new Error(dd.message||"Failed");
+          flash("Review saved."+(dd.logged?" Added to the tracker.":""));
+          loadRecs();loadStudents();if(current)loadProgress();
+        }catch(x){flash(x.message,true);b.disabled=false;}
+      });});
+    }catch(x){box.className="empty";box.textContent="Recordings are not available right now.";}
+  }
   (async function(){
+    loadRecs();
     document.getElementById("date").value=today();document.getElementById("date").max=today();
     try{
       var d=await api("/surahs");surahs=d.surahs;

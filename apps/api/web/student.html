@@ -557,6 +557,14 @@
         Loading...
       </div>
 
+      <h2 class="section-title">
+        Send a Recitation to Your Teacher
+      </h2>
+
+      <div id="recitBox" class="loading">
+        Loading...
+      </div>
+
     </section>
 
 
@@ -2208,5 +2216,104 @@ document.addEventListener(
 })();
 </script>
 <script src="/countdown.js"></script>
+<script>
+(async function(){
+  var box=document.getElementById("recitBox");
+  if(!box)return;
+  function e(s){return String(s==null?"":s).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c];});}
+  var inp="width:100%;padding:9px;border:1px solid #ccd8d1;border-radius:7px;font-size:15px;margin-top:4px";
+  var btn="border:0;border-radius:7px;padding:10px 16px;font-weight:bold;cursor:pointer;margin:8px 8px 0 0";
+  var gt={EXCELLENT:"Excellent",GOOD:"Good",FAIR:"Fair",WEAK:"Needs more work"};
+  var blob=null,rec=null,chunks=[],timer=null,secs=0,stream=null;
+  var surahs=[],courses=[];
+  async function j(url,o){var r=await fetch(url,Object.assign({credentials:"include"},o||{}));var d={};try{d=await r.json();}catch(x){}if(!r.ok)throw new Error(d.message||"Request failed");return d;}
+  function msg(t,bad){var m=document.getElementById("rcMsg");if(m){m.style.color=bad?"#a12626":"#176b3a";m.textContent=t||"";}}
+  async function list(){
+    var l=document.getElementById("rcList");if(!l)return;
+    try{
+      var d=await j("/api/recitations/mine");
+      l.innerHTML=d.items.length?d.items.map(function(x){
+        var st=x.status==="PENDING"?'<span style="color:#8a6a00">Waiting for your teacher</span>':'<b style="color:#176b3a">'+e(gt[x.grade]||"Reviewed")+'</b>';
+        return '<div style="border-top:1px solid #e3ebe6;padding:10px 0"><b>'+e(x.surahName)+' '+x.fromAyah+'-'+x.toAyah+'</b> &middot; '+st
+          +'<div style="font-size:12px;color:#68756d">'+new Date(x.createdAt).toLocaleString("en-GB",{timeZone:"Africa/Lagos"})+(x.courseTitle?" &middot; "+e(x.courseTitle):"")+'</div>'
+          +'<audio controls preload="none" style="width:100%;margin-top:6px" src="/api/recitations/'+encodeURIComponent(x.id)+'/audio"></audio>'
+          +(x.feedback?'<div style="margin-top:4px;font-size:14px"><b>Teacher:</b> '+e(x.feedback)+'</div>':"")
+          +(x.status==="PENDING"?'<button data-del="'+e(x.id)+'" style="border:0;background:#eee;border-radius:6px;padding:5px 10px;margin-top:6px;cursor:pointer">Delete</button>':"")+'</div>';
+      }).join(""):'<p style="color:#68756d">You have not sent any recording yet.</p>';
+      Array.prototype.forEach.call(l.querySelectorAll("[data-del]"),function(b){b.addEventListener("click",async function(){
+        if(!confirm("Delete this recording?"))return;
+        try{await j("/api/recitations/"+encodeURIComponent(b.getAttribute("data-del")),{method:"DELETE"});list();}catch(x){msg(x.message,true);}
+      });});
+    }catch(x){l.innerHTML='<p style="color:#68756d">Not available right now.</p>';}
+  }
+  function stopStream(){if(stream){stream.getTracks().forEach(function(t){t.stop();});stream=null;}clearInterval(timer);}
+  function ready(b,ext){
+    blob=b;
+    var p=document.getElementById("rcPrev");p.style.display="";p.src=URL.createObjectURL(b);
+    document.getElementById("rcSend").disabled=false;
+  }
+  function render(){
+    box.className="";
+    var canRec=!!(window.MediaRecorder&&navigator.mediaDevices&&navigator.mediaDevices.getUserMedia);
+    box.innerHTML='<div style="background:#fff;border-radius:12px;padding:14px;border:1px solid #e3ebe6">'
+      +'<p style="font-size:14px;color:#4b5b52;margin-bottom:6px">Record yourself reciting, or choose an audio file, then send it. Your teacher will listen and reply with feedback.</p>'
+      +'<label style="font-weight:bold;font-size:13px">Course (optional)</label><select id="rcCourse" style="'+inp+'"><option value="">Any of my teachers</option>'+courses.map(function(c){return'<option value="'+e(c.id)+'">'+e(c.title)+'</option>';}).join("")+'</select>'
+      +'<label style="font-weight:bold;font-size:13px;display:block;margin-top:8px">Surah</label><select id="rcSurah" style="'+inp+'">'+surahs.map(function(s){return'<option value="'+s.n+'">'+s.n+'. '+e(s.name)+' ('+s.ayahs+')</option>';}).join("")+'</select>'
+      +'<div style="display:flex;gap:10px"><div style="flex:1"><label style="font-weight:bold;font-size:13px">From ayah</label><input id="rcFrom" type="number" min="1" value="1" style="'+inp+'"></div><div style="flex:1"><label style="font-weight:bold;font-size:13px">To ayah</label><input id="rcTo" type="number" min="1" value="1" style="'+inp+'"></div></div>'
+      +'<label style="font-weight:bold;font-size:13px;display:block;margin-top:8px">Note (optional)</label><input id="rcNote" maxlength="300" style="'+inp+'">'
+      +(canRec?'<button id="rcRec" style="'+btn+';background:#a12626;color:#fff">Start recording</button><span id="rcTime" style="font-size:14px"></span>':"")
+      +'<div style="margin-top:8px"><label style="font-size:13px;font-weight:bold">'+(canRec?"Or choose an audio file":"Choose an audio file")+'</label><input id="rcFile" type="file" accept="audio/*" style="'+inp+'"></div>'
+      +'<audio id="rcPrev" controls style="display:none;width:100%;margin-top:10px"></audio>'
+      +'<button id="rcSend" disabled style="'+btn+';background:#064e3b;color:#fff">Send to teacher</button><div id="rcMsg" style="font-size:14px;margin-top:6px"></div></div>'
+      +'<h3 style="margin:14px 0 4px;font-size:15px;color:#064e3b">My recordings</h3><div id="rcList"></div>';
+    var sur=document.getElementById("rcSurah");
+    sur.addEventListener("change",function(){var s=surahs[parseInt(sur.value,10)-1];var t=document.getElementById("rcTo");if(s&&parseInt(t.value,10)>s.ayahs)t.value=s.ayahs;});
+    var recBtn=document.getElementById("rcRec");
+    if(recBtn)recBtn.addEventListener("click",async function(){
+      if(rec&&rec.state==="recording"){rec.stop();return;}
+      msg("");
+      try{
+        stream=await navigator.mediaDevices.getUserMedia({audio:true});
+        var opts={audioBitsPerSecond:32000};
+        rec=new MediaRecorder(stream,opts);
+        chunks=[];secs=0;
+        rec.ondataavailable=function(ev){if(ev.data&&ev.data.size)chunks.push(ev.data);};
+        rec.onstop=function(){
+          var type=(rec.mimeType||"audio/webm").split(";")[0];
+          stopStream();recBtn.textContent="Record again";document.getElementById("rcTime").textContent="";
+          ready(new Blob(chunks,{type:type}));
+        };
+        rec.start();recBtn.textContent="Stop recording";
+        timer=setInterval(function(){secs++;document.getElementById("rcTime").textContent=Math.floor(secs/60)+":"+("0"+secs%60).slice(-2);if(secs>=300&&rec.state==="recording")rec.stop();},1000);
+      }catch(x){stopStream();msg("Allow the microphone to record, or choose an audio file instead.",true);}
+    });
+    document.getElementById("rcFile").addEventListener("change",function(){
+      var f=this.files&&this.files[0];if(!f)return;
+      if(f.size>6*1024*1024){msg("That file is larger than 6 MB.",true);this.value="";return;}
+      ready(f);
+    });
+    document.getElementById("rcSend").addEventListener("click",async function(){
+      var b=this;if(!blob)return;
+      var q="?surah="+encodeURIComponent(sur.value)+"&from="+(parseInt(document.getElementById("rcFrom").value,10)||1)+"&to="+(parseInt(document.getElementById("rcTo").value,10)||1)
+        +(document.getElementById("rcCourse").value?"&courseId="+encodeURIComponent(document.getElementById("rcCourse").value):"")
+        +(document.getElementById("rcNote").value?"&note="+encodeURIComponent(document.getElementById("rcNote").value):"");
+      b.disabled=true;msg("Sending...");
+      try{
+        var r=await fetch("/api/recitations/submit"+q,{method:"POST",credentials:"include",headers:{"Content-Type":blob.type||"audio/webm"},body:blob});
+        var d={};try{d=await r.json();}catch(x){}
+        if(!r.ok)throw new Error(d.message||"Could not send ("+r.status+")");
+        msg("Sent. Your teacher will be told.");blob=null;document.getElementById("rcPrev").style.display="none";document.getElementById("rcFile").value="";
+        list();
+      }catch(x){msg(x.message,true);b.disabled=false;}
+    });
+    list();
+  }
+  try{
+    var a=await j("/api/quran/surahs");surahs=a.surahs;
+    var c=await j("/api/recitations/my-courses");courses=c.courses;
+    render();
+  }catch(x){box.className="";box.innerHTML='<p style="color:#68756d">Not available right now.</p>';}
+})();
+</script>
 </body>
 </html>

@@ -808,7 +808,7 @@
           Loading overview...
         </div>
 
-        <p style="margin-top:10px"><a href="quran.html" style="color:#064e3b;font-weight:bold">Open Quran memorisation tracker</a> &middot; <a href="messages.html" style="color:#064e3b;font-weight:bold">Messages</a></p>
+        <p style="margin-top:10px"><a href="quran.html" style="color:#064e3b;font-weight:bold">Open Quran memorisation tracker</a> &middot; <a href="messages.html" style="color:#064e3b;font-weight:bold">Messages</a> &middot; <a href="announce.html" style="color:#064e3b;font-weight:bold">Announcements</a> &middot; <a href="import-students.html" style="color:#064e3b;font-weight:bold">Import students</a> &middot; <a href="expenses.html" style="color:#064e3b;font-weight:bold">Expenses &amp; profit</a></p>
 
       </div>
 
@@ -5425,10 +5425,16 @@
     h+='<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:14px"><tr><th style="'+th+'">This month</th><th style="'+th+'">Payments</th><th style="'+th+'">Amount</th></tr>'
       +d.income.parts.map(function(p){return'<tr><td style="'+td+'">'+e(p.label)+'</td><td style="'+td+'">'+p.count+'</td><td style="'+td+'">'+n(p.amount)+'</td></tr>';}).join("")+'</table></div>';
     h+='<h4 style="margin:16px 0 6px;color:#064e3b">Students</h4><div style="'+tiles+'">'
-      +t(d.students.enrolled,"Active students")+t(d.students.activeLast7Days,"Active in last 7 days")
+      +t(d.students.enrolled,"Active students")+t(d.students.loggedInLast7Days,"Logged in, last 7 days")+t(d.students.activeLast7Days,"Did work, last 7 days")
       +t(d.students.newThisMonth,"New this month")+t(d.students.newThisWeek,"New this week")
       +t(d.students.pending,"Awaiting approval")+t(d.students.suspended,"Suspended")+'</div>';
     if(d.students.recent.length)h+='<p style="font-size:13px;color:#4b5b52">Newest: '+d.students.recent.map(function(s){return e(s.name)+" ("+dd(s.date)+", "+e(s.status.toLowerCase())+")";}).join("; ")+'</p>';
+    if(d.students.inactiveCount){
+      h+='<h4 style="margin:16px 0 6px;color:#064e3b">Not logged in for 14+ days ('+d.students.inactiveCount+')</h4><p style="font-size:13px;color:#68756d;margin-bottom:6px">'+d.students.neverLoggedIn+' have no recorded login yet. Login tracking started with this update, so the list shrinks as students sign in.</p>'
+        +'<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:14px"><tr><th style="'+th+'">Student</th><th style="'+th+'">ID</th><th style="'+th+'">Level</th><th style="'+th+'">Last seen</th></tr>'
+        +d.students.inactive.map(function(s){return'<tr><td style="'+td+'">'+e(s.name)+'</td><td style="'+td+'">'+e(s.matric)+'</td><td style="'+td+'">'+e(s.level)+'</td><td style="'+td+'">'+(s.lastSeen?dd(s.lastSeen):"Not yet")+'</td></tr>';}).join("")+'</table></div>'
+        +(d.students.inactiveCount>d.students.inactive.length?'<p style="font-size:13px;color:#68756d;margin-top:6px">Showing the first '+d.students.inactive.length+'.</p>':"");
+    }
     h+='<h4 style="margin:16px 0 6px;color:#064e3b">Who owes ('+e(d.period)+')</h4><div style="'+tiles+'">'+t(d.owing.count,"Students owing")+t(n(d.owing.total),"Total outstanding")+'</div>';
     h+=d.owing.list.length?'<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:14px"><tr><th style="'+th+'">Student</th><th style="'+th+'">Level</th><th style="'+th+'">Quarterly</th><th style="'+th+'">Exam</th><th style="'+th+'">Total</th></tr>'
       +d.owing.list.map(function(o){return'<tr><td style="'+td+'">'+e(o.name)+'</td><td style="'+td+'">'+e(o.level)+'</td><td style="'+td+'">'+(o.quarter?n(o.quarter):"-")+'</td><td style="'+td+'">'+(o.exam?n(o.exam):"-")+'</td><td style="'+td+'"><b>'+n(o.total)+'</b></td></tr>';}).join("")+'</table></div>'+(d.owing.count>d.owing.list.length?'<p style="font-size:13px;color:#68756d;margin-top:6px">Showing the '+d.owing.list.length+' largest of '+d.owing.count+'. The bursar portal has the full list and the reminder button.</p>':""):'<p style="color:#176b3a;font-weight:bold">Nobody owes anything right now.</p>';

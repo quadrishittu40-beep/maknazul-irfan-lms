@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en"><head>
+<script src="/theme.js"></script>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Expenses and Profit | MAKNAZUL IRFAN</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}body{font-family:Arial,sans-serif;background:#f5f8f6;color:#17251e}
+header{background:#064e3b;color:#fff;padding:14px 5%;display:flex;justify-content:space-between;align-items:center;gap:10px}
+header h1{font-size:17px}
+header a{color:#fff;text-decoration:none;font-size:14px;border:1px solid #d4af37;padding:8px 12px;border-radius:6px}
+main{max-width:900px;margin:18px auto;padding:0 4%}
+.card{background:#fff;border-radius:12px;padding:18px;margin-bottom:16px;box-shadow:0 4px 18px rgba(0,0,0,.06)}
+h2{color:#064e3b;font-size:17px;margin-bottom:10px}
+label{display:block;font-weight:bold;font-size:13px;margin:10px 0 5px;color:#263b31}
+input,select{width:100%;padding:10px;border:1px solid #ccd8d1;border-radius:7px;font-size:15px;font-family:inherit}
+.g{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+@media(max-width:560px){.g{grid-template-columns:1fr}}
+button{background:#d4af37;border:0;border-radius:7px;padding:11px 18px;font-weight:bold;font-size:14px;cursor:pointer;margin-top:12px}
+button.green{background:#064e3b;color:#fff}button.small{padding:5px 9px;font-size:12px;margin:0}button:disabled{opacity:.6}
+.boxes{display:flex;flex-wrap:wrap;gap:10px;margin:6px 0 12px}.box{flex:1;min-width:130px;background:#f3f7f5;border-radius:8px;padding:12px;text-align:center}
+.box b{display:block;font-size:19px;color:#064e3b}.box span{font-size:12px;color:#68756d}
+.box.neg b{color:#a12626}
+table{width:100%;border-collapse:collapse;font-size:14px}th,td{padding:7px 5px;text-align:left;border-bottom:1px solid #e3ebe6}th{color:#064e3b}
+.tw{overflow-x:auto}.empty{color:#68756d;font-size:14px}
+.note{background:#eaf6ee;color:#176b3a;border-radius:8px;padding:10px 12px;margin-bottom:12px;font-size:14px}
+.err{background:#fdeaea;color:#a12626;border-radius:8px;padding:10px 12px;margin-bottom:12px;font-size:14px}
+.tr{display:grid;grid-template-columns:70px 1fr 110px;gap:8px;align-items:center;font-size:13px;margin:6px 0}
+.bars{display:flex;flex-direction:column;gap:3px}.bars i{display:block;height:9px;border-radius:5px}
+.inc{background:#064e3b}.exp{background:#d4af37}
+.leg{font-size:12px;color:#68756d;margin-top:4px}.leg b{display:inline-block;width:10px;height:10px;border-radius:3px;margin:0 4px 0 10px}
+</style></head><body>
+<header><h1>Expenses and Profit</h1><a id="back" href="bursar.html">&larr; Back</a></header>
+<main>
+<div id="flash"></div>
+<div class="card">
+  <label for="month" style="margin-top:0">Month</label>
+  <input type="month" id="month">
+</div>
+<div class="card" id="sumCard"><h2>Summary</h2><div id="sum" class="empty">Loading...</div></div>
+<div class="card">
+  <h2>Add an expense</h2>
+  <div class="g">
+    <div><label for="date">Date</label><input type="date" id="date"></div>
+    <div><label for="cat">Category</label><select id="cat"></select></div>
+  </div>
+  <div class="g">
+    <div><label for="desc">What was it for?</label><input id="desc" maxlength="200" placeholder="e.g. Render hosting, December"></div>
+    <div><label for="amt">Amount (&#8358;)</label><input id="amt" type="number" min="0" step="0.01" inputmode="decimal"></div>
+  </div>
+  <button class="green" id="add">Save expense</button>
+</div>
+<div class="card"><h2>Expenses this month</h2><div id="list" class="empty">Loading...</div></div>
+<div class="card"><h2>Last six months</h2><div id="trend" class="empty">Loading...</div></div>
+</main>
+<script>
+(function(){
+  function esc(s){return String(s==null?"":s).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c];});}
+  function n(v){return "\u20A6"+Number(v||0).toLocaleString("en-NG",{maximumFractionDigits:2});}
+  function flash(t,bad){document.getElementById("flash").innerHTML=t?'<div class="'+(bad?"err":"note")+'">'+esc(t)+'</div>':"";if(t)window.scrollTo(0,0);}
+  async function api(path,opt){
+    opt=opt||{};
+    var r=await fetch("/api/expenses"+path,{credentials:"include",method:opt.method||"GET",headers:opt.body?{"Content-Type":"application/json"}:{},body:opt.body});
+    var d={};try{d=await r.json();}catch(e){}
+    if(r.status===401){location.href="login.html?portal=staff";throw new Error("Please log in.");}
+    if(!r.ok)throw new Error(d.message||"Request failed ("+r.status+")");
+    return d;
+  }
+  var months=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+  function ml(m){return months[parseInt(m.slice(5,7),10)-1]+" "+m.slice(0,4);}
+  function today(){return new Intl.DateTimeFormat("en-CA",{timeZone:"Africa/Lagos"}).format(new Date());}
+  var role="";
+  async function load(){
+    var m=document.getElementById("month").value;
+    try{
+      var d=await api("?month="+encodeURIComponent(m));
+      var cs=document.getElementById("cat");
+      if(!cs.options.length)cs.innerHTML=d.categoriesList.map(function(c){return'<option>'+esc(c)+'</option>';}).join("");
+      var net=d.net;
+      document.getElementById("sum").className="";
+      document.getElementById("sum").innerHTML='<div class="boxes"><div class="box"><b>'+n(d.income.total)+'</b><span>Money received</span></div><div class="box"><b>'+n(d.expenses.total)+'</b><span>Expenses'+(d.expenses.salaries?" (incl. salaries)":"")+'</span></div><div class="box'+(net<0?" neg":"")+'"><b>'+(net<0?"-":"")+n(Math.abs(net))+'</b><span>'+(net<0?"Loss":"Profit")+' for '+ml(d.month)+'</span></div></div>'
+        +(d.expenses.categories.length?'<div class="tw"><table><tr><th>Where the money went</th><th>Amount</th></tr>'+d.expenses.categories.map(function(c){return'<tr><td>'+esc(c.name)+'</td><td>'+n(c.amount)+'</td></tr>';}).join("")+'</table></div>':'<p class="empty">No expenses recorded for this month.</p>')
+        +'<p class="empty" style="margin-top:8px">Money received counts paid quarterly, admission, exam, certificate and course fees. Staff salaries come from payroll marked as paid for the month.</p>';
+      var l=document.getElementById("list");
+      l.className="";
+      l.innerHTML=d.items.length?'<div class="tw"><table><tr><th>Date</th><th>Category</th><th>Details</th><th>Amount</th><th></th></tr>'+d.items.map(function(x){return'<tr><td>'+esc(x.date)+'</td><td>'+esc(x.category)+'</td><td>'+esc(x.description)+(x.by?'<div class="empty">'+esc(x.by)+'</div>':"")+'</td><td>'+n(x.amount)+'</td><td><button class="small" data-del="'+esc(x.id)+'">Delete</button></td></tr>';}).join("")+'</table></div>':'<p class="empty">Nothing recorded yet.</p>';
+      Array.prototype.forEach.call(l.querySelectorAll("[data-del]"),function(b){b.addEventListener("click",async function(){
+        if(!confirm("Delete this expense?"))return;
+        try{await api("/"+encodeURIComponent(b.getAttribute("data-del")),{method:"DELETE"});flash("Deleted.");load();}catch(e){flash(e.message,true);}
+      });});
+      var max=1;d.trend.forEach(function(t){max=Math.max(max,t.income,t.expenses);});
+      var t=document.getElementById("trend");t.className="";
+      t.innerHTML=d.trend.map(function(x){return'<div class="tr"><span>'+ml(x.month)+'</span><div class="bars"><i class="inc" style="width:'+Math.round(x.income/max*100)+'%"></i><i class="exp" style="width:'+Math.round(x.expenses/max*100)+'%"></i></div><b style="color:'+(x.net<0?"#a12626":"#064e3b")+'">'+(x.net<0?"-":"")+n(Math.abs(x.net))+'</b></div>';}).join("")
+        +'<div class="leg"><b class="inc"></b>Received<b class="exp"></b>Spent &middot; right column is profit or loss</div>';
+    }catch(e){flash(e.message,true);}
+  }
+  document.getElementById("month").addEventListener("change",load);
+  document.getElementById("add").addEventListener("click",async function(){
+    var b=this;b.disabled=true;flash("");
+    try{
+      await api("",{method:"POST",body:JSON.stringify({date:document.getElementById("date").value,category:document.getElementById("cat").value,description:document.getElementById("desc").value,amount:parseFloat(document.getElementById("amt").value)})});
+      flash("Expense saved.");document.getElementById("desc").value="";document.getElementById("amt").value="";
+      var dm=document.getElementById("date").value.slice(0,7);if(dm)document.getElementById("month").value=dm;
+      load();
+    }catch(e){flash(e.message,true);}
+    b.disabled=false;
+  });
+  document.getElementById("month").value=today().slice(0,7);
+  document.getElementById("date").value=today();document.getElementById("date").max=today();
+  fetch("/api/auth/me",{credentials:"include"}).then(function(r){return r.json();}).then(function(d){
+    var u=d.user||(d.data&&d.data.user)||{};if(u.role==="ADMIN")document.getElementById("back").href="admin.html";
+  }).catch(function(){});
+  load();
+})();
+</script></body></html>

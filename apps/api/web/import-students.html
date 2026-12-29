@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en"><head>
+<script src="/theme.js"></script>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Import Students | MAKNAZUL IRFAN</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}body{font-family:Arial,sans-serif;background:#f5f8f6;color:#17251e}
+header{background:#064e3b;color:#fff;padding:14px 5%;display:flex;justify-content:space-between;align-items:center;gap:10px}
+header h1{font-size:17px}
+header a{color:#fff;text-decoration:none;font-size:14px;border:1px solid #d4af37;padding:8px 12px;border-radius:6px}
+main{max-width:900px;margin:18px auto;padding:0 4%}
+.card{background:#fff;border-radius:12px;padding:18px;margin-bottom:16px;box-shadow:0 4px 18px rgba(0,0,0,.06)}
+h2{color:#064e3b;font-size:17px;margin-bottom:10px}p{font-size:14px;line-height:1.5;margin-bottom:8px}
+input[type=file]{width:100%;padding:10px;border:1px solid #ccd8d1;border-radius:7px;background:#fff}
+button{background:#d4af37;border:0;border-radius:7px;padding:11px 18px;font-weight:bold;font-size:14px;cursor:pointer;margin:12px 8px 0 0}
+button.green{background:#064e3b;color:#fff}button:disabled{opacity:.6}
+.note{background:#eaf6ee;color:#176b3a;border-radius:8px;padding:10px 12px;margin-bottom:12px;font-size:14px}
+.err{background:#fdeaea;color:#a12626;border-radius:8px;padding:10px 12px;margin-bottom:12px;font-size:14px}
+.warn{background:#fff4d6;color:#7a5b00;border-radius:8px;padding:10px 12px;margin:10px 0;font-size:14px}
+table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:6px 5px;text-align:left;border-bottom:1px solid #e3ebe6;vertical-align:top}th{color:#064e3b}
+.tw{overflow-x:auto}.bad{color:#a12626}.good{color:#176b3a;font-weight:bold}
+code{background:#f0f4f2;padding:1px 5px;border-radius:4px;font-size:12px}
+</style></head><body>
+<header><h1>Import Students (CSV)</h1><a href="admin.html">&larr; Back</a></header>
+<main>
+<div id="flash"></div>
+<div class="card">
+  <h2>1. Prepare your file</h2>
+  <p>Use a spreadsheet (Excel or Google Sheets), then save or download it as <b>CSV</b>. The first line must be the headings:</p>
+  <p><code>firstName</code> <code>lastName</code> <code>level</code> <code>class</code> <code>gender</code> <code>dateOfBirth</code> <code>studentEmail</code> <code>parentName</code> <code>parentEmail</code> <code>parentPhone</code></p>
+  <p><b>Required:</b> firstName, lastName, level (must match a level name exactly as in the portal), and either studentEmail or parentEmail. Everything else is optional. Dates look like <code>2014-05-21</code> or <code>21/05/2014</code>. Up to 300 students at a time.</p>
+  <button type="button" id="tpl">Download a sample file</button>
+</div>
+<div class="card">
+  <h2>2. Choose the file and check it</h2>
+  <input type="file" id="file" accept=".csv,text/csv,text/plain">
+  <button class="green" id="check" disabled>Check file</button>
+  <div id="pv"></div>
+</div>
+<div class="card" id="resCard" style="display:none">
+  <h2>3. Result</h2>
+  <div id="res"></div>
+</div>
+</main>
+<script>
+(function(){
+  function esc(s){return String(s==null?"":s).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c];});}
+  function flash(t,bad){document.getElementById("flash").innerHTML=t?'<div class="'+(bad?"err":"note")+'">'+esc(t)+'</div>':"";if(t)window.scrollTo(0,0);}
+  async function api(path,body){
+    var r=await fetch("/api/import-students"+path,{credentials:"include",method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+    var d={};try{d=await r.json();}catch(e){}
+    if(r.status===401){location.href="login.html?portal=staff";throw new Error("Please log in.");}
+    if(!r.ok)throw new Error(d.message||"Request failed ("+r.status+")");
+    return d;
+  }
+  function download(name,text){
+    var a=document.createElement("a");a.href=URL.createObjectURL(new Blob(["\uFEFF"+text],{type:"text/csv"}));a.download=name;document.body.appendChild(a);a.click();a.remove();
+  }
+  function csvCell(v){v=String(v==null?"":v);return /[",\n\r]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v;}
+  var csv="",fileName="";
+  document.getElementById("tpl").addEventListener("click",function(){
+    download("students-sample.csv","firstName,lastName,level,class,gender,dateOfBirth,studentEmail,parentName,parentEmail,parentPhone\nAisha,Bello,Beginner 1,,Female,2014-05-21,,Mrs Bello,parent@example.com,08030000000\n");
+  });
+  document.getElementById("file").addEventListener("change",function(){
+    var f=this.files&&this.files[0];document.getElementById("check").disabled=!f;document.getElementById("pv").innerHTML="";
+    if(!f)return;fileName=f.name;
+    var rd=new FileReader();rd.onload=function(){csv=String(rd.result||"");};rd.readAsText(f);
+  });
+  document.getElementById("check").addEventListener("click",async function(){
+    var btn=this;btn.disabled=true;flash("");
+    try{
+      var d=await api("/preview",{csv:csv});
+      var pv=document.getElementById("pv");
+      var h='<p style="margin-top:12px"><b>'+d.total+'</b> rows read, <b class="good">'+d.valid+'</b> ready to import'+(d.total-d.valid?', <b class="bad">'+(d.total-d.valid)+'</b> with problems (they will be skipped)':"")+'.</p>';
+      h+='<div class="tw"><table><tr><th>Line</th><th>Student</th><th>Level</th><th>Parent</th><th>Status</th></tr>'+d.rows.map(function(r){
+        return'<tr><td>'+r.line+'</td><td>'+esc(r.name)+'</td><td>'+esc(r.level)+(r.class?" / "+esc(r.class):"")+'</td><td>'+esc(r.parent)+'</td><td>'+(r.ok?'<span class="good">OK</span>':'<span class="bad">'+esc(r.problems.join("; "))+'</span>')+'</td></tr>';
+      }).join("")+'</table></div>';
+      if(d.valid){
+        h+='<div class="warn">This creates <b>'+d.valid+'</b> student accounts (approved, each with an ID number and a temporary password) and a parent account where a new parent e-mail is given. Nobody is e-mailed. You will download a file with the logins.</div><button class="green" id="go">Import '+d.valid+' students</button>';
+      }
+      pv.innerHTML=h;
+      var go=document.getElementById("go");
+      if(go)go.addEventListener("click",async function(){
+        if(!confirm("Create "+d.valid+" student accounts now?"))return;
+        go.disabled=true;flash("Importing... please wait.");
+        try{
+          var r=await api("/commit",{csv:csv});
+          flash("");show(r);
+        }catch(e){flash(e.message,true);go.disabled=false;}
+      });
+    }catch(e){flash(e.message,true);}
+    btn.disabled=false;
+  });
+  function show(r){
+    document.getElementById("resCard").style.display="";
+    var head=["line","name","status","idNumber","studentPassword","parentEmail","parentPassword","note"];
+    var lines=[head.join(",")].concat(r.results.map(function(x){return[x.line,x.name,x.status,x.matric,x.password,x.parentEmail,x.parentPassword,x.note].map(csvCell).join(",");}));
+    var h='<div class="note"><b>'+r.created+'</b> students created'+(r.skipped?', <b>'+r.skipped+'</b> skipped':"")+'. Download the logins now: the passwords are not shown again.</div>'
+      +'<button class="green" id="dl">Download logins (CSV)</button>'
+      +'<p style="margin-top:10px;font-size:13px;color:#4b5b52">Students sign in with their ID number and password. A parent with an existing account was linked and keeps their own password; new parents sign in with their e-mail and can use "Forgot password" to choose their own.</p>';
+    h+='<div class="tw"><table><tr><th>Student</th><th>Status</th><th>ID number</th><th>Password</th><th>Note</th></tr>'+r.results.map(function(x){
+      return'<tr><td>'+esc(x.name)+'</td><td>'+(x.status==="CREATED"?'<span class="good">Created</span>':'<span class="bad">'+esc(x.status)+'</span>')+'</td><td>'+esc(x.matric)+'</td><td>'+esc(x.password)+'</td><td>'+esc(x.note)+'</td></tr>';
+    }).join("")+'</table></div>';
+    document.getElementById("res").innerHTML=h;
+    document.getElementById("dl").addEventListener("click",function(){download("imported-students-logins.csv",lines.join("\r\n"));});
+    document.getElementById("pv").innerHTML="";
+    window.scrollTo(0,document.body.scrollHeight);
+  }
+})();
+</script></body></html>

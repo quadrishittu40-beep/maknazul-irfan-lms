@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en"><head>
+<script src="/theme.js"></script>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Announcements | MAKNAZUL IRFAN</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}body{font-family:Arial,sans-serif;background:#f5f8f6;color:#17251e}
+header{background:#064e3b;color:#fff;padding:14px 5%;display:flex;justify-content:space-between;align-items:center;gap:10px}
+header h1{font-size:17px}
+header a{color:#fff;text-decoration:none;font-size:14px;border:1px solid #d4af37;padding:8px 12px;border-radius:6px}
+main{max-width:820px;margin:18px auto;padding:0 4%}
+.card{background:#fff;border-radius:12px;padding:18px;margin-bottom:16px;box-shadow:0 4px 18px rgba(0,0,0,.06)}
+h2{color:#064e3b;font-size:17px;margin-bottom:10px}
+label{display:block;font-weight:bold;font-size:13px;margin:10px 0 5px;color:#263b31}
+input,select,textarea{width:100%;padding:10px;border:1px solid #ccd8d1;border-radius:7px;font-size:15px;font-family:inherit}
+textarea{min-height:130px;resize:vertical}
+button{background:#d4af37;border:0;border-radius:7px;padding:11px 18px;font-weight:bold;font-size:14px;cursor:pointer;margin-top:12px}
+button.green{background:#064e3b;color:#fff}button:disabled{opacity:.6}
+.note{background:#eaf6ee;color:#176b3a;border-radius:8px;padding:10px 12px;margin-bottom:12px;font-size:14px}
+.err{background:#fdeaea;color:#a12626;border-radius:8px;padding:10px 12px;margin-bottom:12px;font-size:14px}
+.warn{background:#fff4d6;color:#7a5b00;border-radius:8px;padding:10px 12px;margin-top:10px;font-size:14px}
+.count{margin-top:10px;font-size:14px;color:#263b31}
+.chk{display:flex;gap:8px;align-items:center;margin-top:12px;font-size:14px}.chk input{width:auto}
+.item{border-bottom:1px solid #e3ebe6;padding:10px 0}.item:last-child{border:0}
+.item b{color:#064e3b}.meta{font-size:12px;color:#68756d;margin-top:3px}.msg{font-size:14px;margin-top:5px;white-space:pre-wrap}
+.empty{color:#68756d;font-size:14px}
+</style></head><body>
+<header><h1>Announcements</h1><a href="admin.html">&larr; Back</a></header>
+<main>
+<div id="flash"></div>
+<div class="card">
+  <h2>New announcement</h2>
+  <label for="aud">Send to</label>
+  <select id="aud">
+    <option value="ALL">Everyone (students, parents, teachers, bursar)</option>
+    <option value="PARENTS">All parents</option>
+    <option value="TEACHERS">All teachers</option>
+    <option value="STUDENTS">All students</option>
+    <option value="COURSE">One course (its students and their parents)</option>
+  </select>
+  <div id="courseWrap" style="display:none"><label for="course">Course</label><select id="course"></select></div>
+  <div class="count" id="count"></div>
+  <label for="title">Title</label><input id="title" maxlength="150" placeholder="e.g. Resumption date">
+  <label for="msg">Message</label><textarea id="msg" maxlength="5000" placeholder="Write the notice here"></textarea>
+  <div class="chk"><input type="checkbox" id="mail" checked><label for="mail" style="margin:0;font-weight:normal">Also send by e-mail</label></div>
+  <div id="limit"></div>
+  <button class="green" id="send">Send announcement</button>
+</div>
+<div class="card">
+  <h2>Sent announcements</h2>
+  <div id="hist" class="empty">Loading...</div>
+</div>
+</main>
+<script>
+(function(){
+  function esc(s){return String(s==null?"":s).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c];});}
+  function flash(t,bad){document.getElementById("flash").innerHTML=t?'<div class="'+(bad?"err":"note")+'">'+esc(t)+'</div>':"";if(t)window.scrollTo(0,0);}
+  async function api(path,opt){
+    opt=opt||{};
+    var r=await fetch("/api/announce"+path,{credentials:"include",method:opt.method||"GET",headers:opt.body?{"Content-Type":"application/json"}:{},body:opt.body});
+    var d={};try{d=await r.json();}catch(e){}
+    if(r.status===401){location.href="login.html?portal=staff";throw new Error("Please log in.");}
+    if(!r.ok)throw new Error(d.message||"Request failed ("+r.status+")");
+    return d;
+  }
+  var names={ALL:"Everyone",PARENTS:"All parents",TEACHERS:"All teachers",STUDENTS:"All students",COURSE:"Course"};
+  var last={people:0,emails:0};
+  async function preview(){
+    var aud=document.getElementById("aud").value;
+    var cid=document.getElementById("course").value;
+    document.getElementById("courseWrap").style.display=aud==="COURSE"?"":"none";
+    var c=document.getElementById("count"),lim=document.getElementById("limit");
+    lim.innerHTML="";
+    if(aud==="COURSE"&&!cid){c.textContent="Choose a course.";return;}
+    try{
+      var d=await api("/preview",{method:"POST",body:JSON.stringify({audience:aud,courseId:aud==="COURSE"?cid:undefined})});
+      last=d;
+      c.textContent="This reaches "+d.people+" people"+(d.mailReady?" ("+d.emails+" separate e-mail addresses).":". E-mail is not set up, so it will be in-app only.");
+      if(d.mailReady&&d.emails>d.dailyLimit*0.9)lim.innerHTML='<div class="warn">Your free e-mail plan allows about '+d.dailyLimit+' e-mails a day. This send needs '+d.emails+', so some may not be delivered. Consider sending to one group at a time, or untick e-mail (everyone still gets the in-app notice).</div>';
+    }catch(e){c.textContent=e.message;}
+  }
+  async function history(){
+    var h=document.getElementById("hist");
+    try{
+      var d=await api("/history");
+      h.className="";
+      h.innerHTML=d.items.length?d.items.map(function(a){
+        var who=names[a.audience]||a.audience;if(a.audience==="COURSE"&&a.courseTitle)who="Course: "+a.courseTitle;
+        var mail=a.emailTotal?(a.status==="SENDING"?"E-mail sending... "+a.emailSent+"/"+a.emailTotal:"E-mail: "+a.emailSent+" sent"+(a.emailFailed?", "+a.emailFailed+" failed":"")):"In-app only";
+        return '<div class="item"><b>'+esc(a.title)+'</b><div class="meta">'+esc(who)+' &middot; '+a.recipients+' people &middot; '+esc(mail)+' &middot; '+new Date(a.createdAt).toLocaleString("en-GB",{timeZone:"Africa/Lagos"})+'</div><div class="msg">'+esc(a.message)+'</div></div>';
+      }).join(""):'<span class="empty">Nothing sent yet.</span>';
+    }catch(e){h.textContent=e.message;}
+  }
+  document.getElementById("aud").addEventListener("change",preview);
+  document.getElementById("course").addEventListener("change",preview);
+  document.getElementById("send").addEventListener("click",async function(){
+    var btn=this;
+    var aud=document.getElementById("aud").value,cid=document.getElementById("course").value;
+    var title=document.getElementById("title").value.trim(),msg=document.getElementById("msg").value.trim();
+    if(title.length<2||msg.length<2){flash("Write a title and a message.",true);return;}
+    if(aud==="COURSE"&&!cid){flash("Choose a course.",true);return;}
+    if(!confirm("Send this to "+last.people+" people"+(document.getElementById("mail").checked&&last.mailReady?" and by e-mail":"")+"? This cannot be undone."))return;
+    btn.disabled=true;flash("");
+    try{
+      var d=await api("/send",{method:"POST",body:JSON.stringify({audience:aud,courseId:aud==="COURSE"?cid:undefined,title:title,message:msg,email:document.getElementById("mail").checked})});
+      flash("Sent to "+d.recipients+" people."+(d.emails?" "+d.emails+" e-mails are going out in the background.":"")+(d.emailNote?" "+d.emailNote:""));
+      document.getElementById("title").value="";document.getElementById("msg").value="";
+      history();
+    }catch(e){flash(e.message,true);}
+    btn.disabled=false;
+  });
+  (async function(){
+    try{
+      var d=await api("/courses");
+      document.getElementById("course").innerHTML='<option value="">Choose a course</option>'+d.courses.map(function(c){return'<option value="'+esc(c.id)+'">'+esc(c.title)+'</option>';}).join("");
+    }catch(e){}
+    preview();history();
+    setInterval(function(){if(document.querySelector("#hist .meta")&&/sending/i.test(document.getElementById("hist").textContent))history();},8000);
+  })();
+})();
+</script></body></html>
