@@ -1659,7 +1659,7 @@ model QuranLog {
 // ANNOUNCEMENTS, RECITATIONS, EXPENSES (added Dec 2026)
 // ============================================================
 
-model Announcement {
+model Broadcast {
   id String @id @default(cuid())
 
   title String
